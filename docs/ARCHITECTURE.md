@@ -282,7 +282,7 @@ AllDebrid's "delayed" links are polled every 5 s for up to 2 min.
 
 | Plugin | Verified | Unverified |
 | --- | --- | --- |
-| realdebrid | endpoints, auth, `/hosts/status`, free-account `/user` shape | error code 9 = traffic exhausted |
+| realdebrid | endpoints, auth, `/hosts/status`, free-account `/user` shape; docs: error code 23 = traffic exhausted (9 = permission denied) | error code 23 on a live free account |
 | rapidgator | — (v2 API paths/params agree across several community clients, not checked against the live API) | everything, notably `premium_end_time` type, free-tier `/file/download` POST shape, "Session doesn't exist" wording |
 | onefichier | base URL, auth header, `file/info`, `download/get_token` | `user/info` response (premium-expiry field name), free-tier `delay`, wording of `KO` messages (not found vs. flood) |
 | katfile | full API incl. two-key auth, error envelope (errors use HTTP 200), date format | free-download flow end to end (not implemented) |
