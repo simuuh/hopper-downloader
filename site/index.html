@@ -206,11 +206,11 @@
       <tr><th>Links in</th><td>Click'n'Load 2 (filecrypt, hide.cx, …), <span class="mono">.dlc</span> and <span class="mono">.txt</span> import, pasted text, sharing from a phone, REST API</td></tr>
       <tr><th>Hosters</th><td>Real-Debrid, AllDebrid, Debrid-Link and Premiumize with a priority order: if the first can't serve a link, the next one takes it. Native plugins for Rapidgator, 1fichier, Katfile and DDownload.</td></tr>
       <tr><th>Accounts</th><td>Several per hoster, rotated automatically when one runs out of traffic. Credentials encrypted at rest (AES-256-GCM).</td></tr>
-      <tr><th>Downloads</th><td>Parallel chunks, resumable after a restart. A resumed file must still be the same version on the server (<span class="mono">ETag</span> / <span class="mono">If-Range</span>), and a file is only marked done when every byte arrived.</td></tr>
+      <tr><th>Downloads</th><td>Parallel chunks, resumable after a restart. A resumed file must still be the same version on the server (<span class="mono">ETag</span> / <span class="mono">If-Range</span>), and a file is only marked done when every byte arrived. Free disk space is checked before a transfer starts.</td></tr>
       <tr><th>Packages</th><td>Archive parts grouped per release; later parts merge into the existing package; duplicates and mirrors are skipped.</td></tr>
-      <tr><th>Extraction</th><td>RAR (multi-part, password list), ZIP, tar. Automatic once every part is on disk, or on request.</td></tr>
+      <tr><th>Extraction</th><td>RAR (multi-part, password list), ZIP, tar. Automatic once every part is on disk, or on request; one archive at a time, with its progress in percent in the queue.</td></tr>
       <tr><th>Notifications</th><td>Webhook or ntfy when a package is finished.</td></tr>
-      <tr><th>Runs on</th><td>Docker (amd64, arm64) or a single binary for Linux, macOS, Windows. Web UI embedded, CLI client <span class="mono">hopperctl</span> included.</td></tr>
+      <tr><th>Runs on</th><td>Docker (amd64, arm64) or a single binary for Linux, macOS, Windows. Web UI embedded, CLI client <span class="mono">hopperctl</span> included. HTTPS built in, or behind your reverse proxy.</td></tr>
     </table>
   </section>
 
@@ -288,7 +288,7 @@
         <span class="pill s-paused">ready</span>
       </div>
     </div>
-    <p class="pkgnote">Parts download in order and are extracted once the last one is on disk. If something stays packed, hopperd's log says why.</p>
+    <p class="pkgnote">Parts download in order and are extracted once the last one is on disk. The queue shows how far the extraction has got, and the reason if an archive stays packed.</p>
   </section>
 
   <section>
@@ -298,7 +298,7 @@
       <li><b>No plugins for hundreds of hosters and video sites.</b> A debrid account covers most hosters; a few native plugins cover the rest.</li>
       <li><b>No multiple users.</b> One admin, one queue.</li>
       <li><b>No library management.</b> Sorting finished downloads into movies and series is <a href="https://github.com/simuuh/folder-mover">Folder Mover</a>'s job.</li>
-      <li><b>No phoning home.</b> The only fixed outbound call is the DLC key exchange with <span class="mono">service.jdownloader.org</span> when you import a <span class="mono">.dlc</span>.</li>
+      <li><b>No phoning home.</b> The only fixed outbound call is the DLC key exchange with <span class="mono">service.jdownloader.org</span> when you import a <span class="mono">.dlc</span>. The check for new releases on GitHub is off until you switch it on.</li>
     </ul>
     <p class="pkgnote">If you need those things, JDownloader is the better tool.</p>
   </section>
