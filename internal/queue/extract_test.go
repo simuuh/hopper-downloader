@@ -33,7 +33,7 @@ type extractCall struct {
 	userPasswords                 []string
 }
 
-func (f *fakeExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string) (*extract.Result, error) {
+func (f *fakeExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress extract.Progress) (*extract.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, extractCall{srcPath, destDir, pkgPassword, userPasswords})
 	err := f.err
@@ -346,7 +346,7 @@ type cancelAwareExtractor struct {
 	started chan struct{}
 }
 
-func (c *cancelAwareExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string) (*extract.Result, error) {
+func (c *cancelAwareExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress extract.Progress) (*extract.Result, error) {
 	close(c.started)
 	<-ctx.Done()
 	return nil, ctx.Err()
@@ -754,9 +754,9 @@ type blockingExtractor struct {
 	release chan struct{}
 }
 
-func (b *blockingExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string) (*extract.Result, error) {
+func (b *blockingExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress extract.Progress) (*extract.Result, error) {
 	<-b.release
-	return b.fakeExtractor.Extract(ctx, srcPath, destDir, pkgPassword, userPasswords)
+	return b.fakeExtractor.Extract(ctx, srcPath, destDir, pkgPassword, userPasswords, progress)
 }
 
 // Two extraction requests for the same archive at once (a double click,
@@ -1074,5 +1074,69 @@ func TestShutdown_WaitsForExtraction(t *testing.T) {
 	close(be.release)
 	if err := mgr.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown after the extraction ended = %v", err)
+	}
+}
+
+// progressExtractor reports pct, then holds the extraction until release
+// is closed.
+type progressExtractor struct {
+	fakeExtractor
+	pct     int
+	release chan struct{}
+}
+
+func (p *progressExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress extract.Progress) (*extract.Result, error) {
+	progress(p.pct)
+	<-p.release
+	return p.fakeExtractor.Extract(ctx, srcPath, destDir, pkgPassword, userPasswords, progress)
+}
+
+// A running extraction's progress shows on the item, and is cleared once
+// the extraction ends.
+func TestRunExtraction_PublishesProgress(t *testing.T) {
+	pe := &progressExtractor{pct: 40, release: make(chan struct{})}
+	baseDir := t.TempDir()
+	eng := downloader.New(downloader.Config{BaseDir: baseDir, RetryMax: 1, RetryBackoffBase: 5 * time.Millisecond})
+	mgr, err := New(newTestStore(t), plugins.NewRegistry(directhttp.New()), eng, nil, nil, pe, &fakeExtractSettings{enabled: true}, scheduler.New(), discardLogger(), Config{ParallelFiles: 1, PollInterval: 15 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "archive.zip"), []byte("zip content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	it := &Item{ID: newID(), Filename: "archive.zip", ExtractState: ExtractStateExtractFailed}
+	injectDoneItem(t, mgr, it)
+	events, unsubscribe := mgr.Subscribe()
+	defer unsubscribe()
+
+	if err := mgr.RetryExtraction(it.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got, _ := mgr.Get(it.ID)
+		if got.ExtractState == ExtractStateExtracting && got.ExtractProgress == 40 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("item = %q at %d%%, want extracting at 40%%", got.ExtractState, got.ExtractProgress)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	published := false
+	for !published {
+		select {
+		case ev := <-events:
+			if ev.Item != nil && ev.Item.ID == it.ID && ev.Item.ExtractProgress == 40 {
+				published = true
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no event carried the progress")
+		}
+	}
+
+	close(pe.release)
+	if got := waitForExtractState(t, mgr, it.ID); got.ExtractProgress != 0 {
+		t.Errorf("ExtractProgress after extraction = %d, want 0", got.ExtractProgress)
 	}
 }

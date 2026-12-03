@@ -68,6 +68,12 @@ type Result struct {
 	PasswordUsed string
 }
 
+// Progress receives how far an extraction has got, in percent (0–100).
+// It is called on the extracting goroutine, only when the value rises
+// within one attempt; a RAR password retry starts again from 0. nil means
+// the caller doesn't want progress.
+type Progress func(percent int)
+
 // Extractor performs extraction. UnrarPath is typically sourced from
 // config.ExtractConfig; unlike a caller's password list (see Extract),
 // it isn't meant to change live, so it's a plain field rather than a
@@ -96,6 +102,12 @@ type Extractor struct {
 // fails outright with a clear error rather than silently
 // mis-extracting).
 //
+// progress, if non-nil, receives the extraction's progress (see
+// Progress). For zip it is the bytes written against the entries'
+// declared sizes, for tar the compressed bytes read against the
+// archive's size, for RAR the percentage unrar prints itself; an unrar
+// that prints none leaves progress uncalled.
+//
 // userPasswords is a parameter rather than an Extractor field
 // deliberately: it's sourced from live settings (PATCH
 // /api/v1/settings' extract_passwords, see internal/settings), and a
@@ -103,7 +115,7 @@ type Extractor struct {
 // concurrently would otherwise need its own field mutated per call —
 // racy for no benefit, when the caller already has the current value in
 // hand at call time.
-func (e *Extractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string) (*Result, error) {
+func (e *Extractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress Progress) (*Result, error) {
 	switch kind := Detect(filepath.Base(srcPath)); kind {
 	case KindZip, KindTarGz, KindTarBz2:
 		lim, err := e.limitsFor(ctx, srcPath)
@@ -112,14 +124,14 @@ func (e *Extractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword s
 		}
 		switch kind {
 		case KindZip:
-			return extractZip(lim, srcPath, destDir)
+			return extractZip(lim, srcPath, destDir, progress)
 		case KindTarGz:
-			return extractTarGz(lim, srcPath, destDir)
+			return extractTarGz(lim, srcPath, destDir, progress)
 		default:
-			return extractTarBz2(lim, srcPath, destDir)
+			return extractTarBz2(lim, srcPath, destDir, progress)
 		}
 	case KindRAR:
-		return e.extractRAR(ctx, srcPath, destDir, candidatePasswords(pkgPassword, userPasswords))
+		return e.extractRAR(ctx, srcPath, destDir, candidatePasswords(pkgPassword, userPasswords), progress)
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedFormat, filepath.Base(srcPath))
 	}
@@ -156,6 +168,49 @@ type limits struct {
 	left       int64
 	entries    int
 	maxEntries int
+	// written, if non-nil, counts the bytes copy writes (zip progress).
+	written *meter
+}
+
+// meter turns a running byte count into Progress calls.
+type meter struct {
+	fn    Progress
+	total int64
+	done  int64
+	last  int
+}
+
+// newMeter returns nil when there is nothing to report to or no total to
+// measure against; a nil *meter ignores add.
+func newMeter(fn Progress, total int64) *meter {
+	if fn == nil || total <= 0 {
+		return nil
+	}
+	return &meter{fn: fn, total: total}
+}
+
+func (m *meter) add(n int64) {
+	if m == nil {
+		return
+	}
+	m.done += n
+	pct := int(min(m.done*100/m.total, 100))
+	if pct > m.last {
+		m.last = pct
+		m.fn(pct)
+	}
+}
+
+// countingReader feeds the bytes read through it into a meter.
+type countingReader struct {
+	r io.Reader
+	m *meter
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.m.add(int64(n))
+	return n, err
 }
 
 func (e *Extractor) limitsFor(ctx context.Context, srcPath string) (*limits, error) {
@@ -220,6 +275,7 @@ func (l *limits) copy(dest string, src io.Reader) (err error) {
 			if _, err := out.Write(buf[:n]); err != nil {
 				return fmt.Errorf("extract: write %q: %w", dest, err)
 			}
+			l.written.add(int64(n))
 		}
 		if errors.Is(rerr, io.EOF) {
 			return nil
@@ -230,12 +286,22 @@ func (l *limits) copy(dest string, src io.Reader) (err error) {
 	}
 }
 
-func extractZip(lim *limits, srcPath, destDir string) (*Result, error) {
+func extractZip(lim *limits, srcPath, destDir string, progress Progress) (*Result, error) {
 	r, err := zip.OpenReader(srcPath)
 	if err != nil {
 		return nil, fmt.Errorf("extract: open zip: %w", err)
 	}
 	defer func() { _ = r.Close() }()
+
+	// The declared sizes can lie; meter caps at 100 and the size budget
+	// in limits is what actually stops an oversized entry.
+	var total int64
+	for _, f := range r.File {
+		if size := int64(f.UncompressedSize64); size > 0 { //nolint:gosec // G115: a size beyond int64 is a lie the cap handles
+			total += size
+		}
+	}
+	lim.written = newMeter(progress, total)
 
 	var extracted []string
 	for _, f := range r.File {
@@ -272,10 +338,10 @@ func writeZipEntry(lim *limits, f *zip.File, dest string) error {
 	return lim.copy(dest, rc)
 }
 
-func extractTarGz(lim *limits, srcPath, destDir string) (*Result, error) {
-	f, err := os.Open(srcPath)
+func extractTarGz(lim *limits, srcPath, destDir string, progress Progress) (*Result, error) {
+	f, err := openCounted(srcPath, progress)
 	if err != nil {
-		return nil, fmt.Errorf("extract: open %q: %w", srcPath, err)
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	gz, err := gzip.NewReader(f)
@@ -286,13 +352,35 @@ func extractTarGz(lim *limits, srcPath, destDir string) (*Result, error) {
 	return extractTar(lim, gz, destDir)
 }
 
-func extractTarBz2(lim *limits, srcPath, destDir string) (*Result, error) {
-	f, err := os.Open(srcPath)
+func extractTarBz2(lim *limits, srcPath, destDir string, progress Progress) (*Result, error) {
+	f, err := openCounted(srcPath, progress)
 	if err != nil {
-		return nil, fmt.Errorf("extract: open %q: %w", srcPath, err)
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	return extractTar(lim, bzip2.NewReader(f), destDir)
+}
+
+// countedFile is an archive file whose reads drive a meter: a compressed
+// tar's unpacked size isn't known up front, so its progress is how much
+// of the archive has been read.
+type countedFile struct {
+	countingReader
+	f *os.File
+}
+
+func (c *countedFile) Close() error { return c.f.Close() }
+
+func openCounted(srcPath string, progress Progress) (*countedFile, error) {
+	f, err := os.Open(srcPath) //nolint:gosec // G304: srcPath is built by the queue through pathsafe
+	if err != nil {
+		return nil, fmt.Errorf("extract: open %q: %w", srcPath, err)
+	}
+	var size int64
+	if info, err := f.Stat(); err == nil {
+		size = info.Size()
+	}
+	return &countedFile{countingReader: countingReader{r: f, m: newMeter(progress, size)}, f: f}, nil
 }
 
 func extractTar(lim *limits, r io.Reader, destDir string) (*Result, error) {
@@ -342,14 +430,14 @@ func extractTar(lim *limits, r io.Reader, destDir string) (*Result, error) {
 // binary, corrupt archive, disk full — which aborts immediately rather
 // than burning through the whole password list for an error no password
 // would fix.
-func (e *Extractor) extractRAR(ctx context.Context, srcPath, destDir string, passwords []string) (*Result, error) {
+func (e *Extractor) extractRAR(ctx context.Context, srcPath, destDir string, passwords []string, progress Progress) (*Result, error) {
 	if len(passwords) == 0 {
 		passwords = []string{""}
 	}
 
 	var lastErr error
 	for _, pw := range passwords {
-		files, err := e.runUnrar(ctx, srcPath, destDir, pw)
+		files, err := e.runUnrar(ctx, srcPath, destDir, pw, progress)
 		if err == nil {
 			return &Result{ExtractedFiles: files, PasswordUsed: pw}, nil
 		}
@@ -372,7 +460,7 @@ func (e *Extractor) extractRAR(ctx context.Context, srcPath, destDir string, pas
 // a redirected stdin is unverified, so -p stays.
 var passwordViaStdin = runtime.GOOS != "windows"
 
-func (e *Extractor) runUnrar(ctx context.Context, srcPath, destDir, password string) ([]string, error) {
+func (e *Extractor) runUnrar(ctx context.Context, srcPath, destDir, password string, progress Progress) ([]string, error) {
 	unrarPath := e.UnrarPath
 	if unrarPath == "" {
 		unrarPath = "unrar"
@@ -408,7 +496,7 @@ func (e *Extractor) runUnrar(ctx context.Context, srcPath, destDir, password str
 
 	cmd := exec.CommandContext(ctx, unrarPath, args...) //nolint:gosec // G204: unrarPath is operator-configured (config.ExtractConfig.UnrarPath), not user input
 	out := &tailBuffer{max: maxUnrarOutput}
-	cmd.Stdout = out
+	cmd.Stdout = io.MultiWriter(out, &percentScanner{fn: progress})
 	cmd.Stderr = out
 	cmd.Stdin = stdin // nil (the null device) unless the password goes this way
 
@@ -474,6 +562,49 @@ func (t *tailBuffer) String() string {
 		return "…" + string(t.buf)
 	}
 	return string(t.buf)
+}
+
+// percentScanner picks the progress percentage out of unrar's stdout.
+// unrar redraws it in place as backspaces followed by a right-aligned
+// number and "%" ("\b\b\b\b 45%"); for a multi-volume set the number
+// covers the whole set (checked against unrar 6.21 writing to a pipe).
+// Only a number right after backspaces counts, so a file name like
+// "100% Pure.mkv" in the "Extracting …" lines can't move the bar. An
+// unrar that prints no such number (other versions, -idp) just leaves
+// fn uncalled.
+type percentScanner struct {
+	fn     Progress
+	inRun  bool // after at least one backspace, before anything else
+	digits int  // value of the digits seen in the current run, -1 = none
+	last   int
+}
+
+func (p *percentScanner) Write(b []byte) (int, error) {
+	if p.fn == nil {
+		return len(b), nil
+	}
+	for _, c := range b {
+		switch {
+		case c == '\b':
+			p.inRun, p.digits = true, -1
+		case !p.inRun:
+		case c == ' ' && p.digits < 0:
+		case c >= '0' && c <= '9':
+			p.digits = max(p.digits, 0)*10 + int(c-'0')
+			if p.digits > 100 {
+				p.inRun = false
+			}
+		case c == '%' && p.digits >= 0:
+			if p.digits > p.last {
+				p.last = p.digits
+				p.fn(p.digits)
+			}
+			p.inRun = false
+		default:
+			p.inRun = false
+		}
+	}
+	return len(b), nil
 }
 
 // isWrongPasswordErr heuristically recognizes unrar's wrong-password

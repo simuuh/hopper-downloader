@@ -77,6 +77,9 @@ export function ItemRow({
   onDrop,
 }: Props) {
   const percent = item.size > 0 ? Math.min(100, (item.downloaded / item.size) * 100) : item.state === 'done' ? 100 : 0
+  // While its archive is being extracted, the bar shows that instead
+  // of the finished download, once hopperd knows how far it has got.
+  const extractPercent = item.extract_state === 'extracting' ? (item.extract_progress ?? 0) : 0
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false)
   const [passwordDraft, setPasswordDraft] = useState('')
   const [showCaptchaModal, setShowCaptchaModal] = useState(false)
@@ -218,7 +221,9 @@ export function ItemRow({
             ⏳ Waiting to extract — another archive is being extracted
           </div>
         )}
-        {item.extract_state === 'extracting' && <div className="item-extract-status extracting">Extracting…</div>}
+        {item.extract_state === 'extracting' && (
+          <div className="item-extract-status extracting">Extracting…{extractPercent > 0 && ` ${extractPercent}%`}</div>
+        )}
         {item.extract_state === 'extracted' && <div className="item-extract-status extracted">✓ Extracted</div>}
         {item.extract_state === 'extract_failed' && (
           <div className="item-extract-status extract-failed" title={item.extract_error}>
@@ -243,16 +248,30 @@ export function ItemRow({
       </div>
 
       <div className="item-progress">
-        <div className="progress-bar">
-          <div className={`progress-fill state-${item.state}`} style={{ width: `${percent}%` }} />
-        </div>
-        <div className="progress-text mono">
-          <span>
-            {formatBytes(item.downloaded)}
-            {item.size > 0 ? ` / ${formatBytes(item.size)}` : ''}
-          </span>
-          <span>{Math.round(percent)}%</span>
-        </div>
+        {extractPercent > 0 ? (
+          <>
+            <div className="progress-bar">
+              <div className="progress-fill extracting" style={{ width: `${extractPercent}%` }} />
+            </div>
+            <div className="progress-text mono">
+              <span>extracting</span>
+              <span>{extractPercent}%</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="progress-bar">
+              <div className={`progress-fill state-${item.state}`} style={{ width: `${percent}%` }} />
+            </div>
+            <div className="progress-text mono">
+              <span>
+                {formatBytes(item.downloaded)}
+                {item.size > 0 ? ` / ${formatBytes(item.size)}` : ''}
+              </span>
+              <span>{Math.round(percent)}%</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="item-speed">

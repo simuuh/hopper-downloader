@@ -98,6 +98,11 @@ func fakeUnrarMain() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	if os.Getenv("HOPPER_FAKE_UNRAR_PROGRESS") == "1" {
+		// unrar 6's progress output: the percentage redrawn in place
+		// after the file name, which here looks like a percentage too.
+		fmt.Print("\nExtracting  100% Pure.mkv        \b\b\b\b  5%\b\b\b\b 50%\b\b\b\b100%\b\b\b\b  OK \nAll OK\n")
+	}
 	return 0
 }
 
@@ -114,7 +119,7 @@ func withFakeUnrar(t *testing.T, correctPassword string) *Extractor {
 func TestExtractRAR_SucceedsWithoutPassword(t *testing.T) {
 	e := withFakeUnrar(t, "")
 	dir := t.TempDir()
-	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil)
+	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -129,7 +134,7 @@ func TestExtractRAR_SucceedsWithoutPassword(t *testing.T) {
 func TestExtractRAR_TriesPackagePasswordFirst(t *testing.T) {
 	e := withFakeUnrar(t, "secret123")
 	dir := t.TempDir()
-	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "secret123", nil)
+	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "secret123", nil, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -144,7 +149,7 @@ func TestExtractRAR_FallsThroughToConfiguredPasswordList(t *testing.T) {
 
 	// pkgPassword is wrong/empty, so it must fall through userPasswords
 	// in order until "configured-pw" (the second entry) succeeds.
-	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "also-wrong", []string{"wrong-guess", "configured-pw"})
+	res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "also-wrong", []string{"wrong-guess", "configured-pw"}, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -156,7 +161,7 @@ func TestExtractRAR_FallsThroughToConfiguredPasswordList(t *testing.T) {
 func TestExtractRAR_AllPasswordsFail(t *testing.T) {
 	e := withFakeUnrar(t, "nobody-will-guess-this-exact-string")
 	dir := t.TempDir()
-	_, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil)
+	_, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil, nil)
 	if err == nil {
 		t.Fatal("expected an error when no candidate password matches")
 	}
@@ -167,7 +172,7 @@ func TestExtractRAR_MissingBinaryFailsImmediately(t *testing.T) {
 	// be misread as a wrong-password signal.
 	dir := t.TempDir()
 	e := &Extractor{UnrarPath: filepath.Join(dir, "does-not-exist-unrar-binary")}
-	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil); err == nil {
+	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil, nil); err == nil {
 		t.Fatal("expected an error for a missing unrar binary")
 	}
 }
@@ -180,7 +185,7 @@ func TestExtractRAR_RealErrorAbortsWithoutTryingEveryPassword(t *testing.T) {
 	t.Setenv("HOPPER_FAKE_UNRAR_COUNTER_FILE", counterFile)
 
 	e := &Extractor{UnrarPath: os.Args[0]}
-	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "pkg-pw", []string{"a", "b", "c"}); err == nil {
+	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "pkg-pw", []string{"a", "b", "c"}, nil); err == nil {
 		t.Fatal("expected an error")
 	}
 
@@ -232,7 +237,7 @@ func TestExtractRAR_PasswordTransport(t *testing.T) {
 			t.Setenv("HOPPER_FAKE_UNRAR_ARGS_FILE", argsFile)
 			dir := t.TempDir()
 
-			res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "wrong-first", []string{pw})
+			res, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "wrong-first", []string{pw}, nil)
 			if err != nil {
 				t.Fatalf("Extract: %v", err)
 			}
@@ -255,7 +260,7 @@ func TestExtractRAR_EmptyPasswordStillPassesNoPromptSwitch(t *testing.T) {
 	argsFile := filepath.Join(t.TempDir(), "args")
 	t.Setenv("HOPPER_FAKE_UNRAR_ARGS_FILE", argsFile)
 	dir := t.TempDir()
-	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil); err != nil {
+	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	args, err := os.ReadFile(argsFile)
@@ -264,5 +269,44 @@ func TestExtractRAR_EmptyPasswordStillPassesNoPromptSwitch(t *testing.T) {
 	}
 	if !strings.Contains(string(args), "-p-") {
 		t.Fatalf("no -p- for an unencrypted attempt: %q", args)
+	}
+}
+
+func TestExtractRAR_ReportsUnrarProgress(t *testing.T) {
+	e := withFakeUnrar(t, "")
+	t.Setenv("HOPPER_FAKE_UNRAR_PROGRESS", "1")
+	dir := t.TempDir()
+	var got []int
+	if _, err := e.Extract(context.Background(), filepath.Join(dir, "archive.rar"), filepath.Join(dir, "out"), "", nil, func(p int) { got = append(got, p) }); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(got) != "[5 50 100]" {
+		t.Errorf("progress = %v, want [5 50 100]", got)
+	}
+}
+
+func TestPercentScanner(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		chunks []string
+		want   string
+	}{
+		{"redrawn", []string{"\b\b\b\b  7%\b\b\b\b 42%"}, "[7 42]"},
+		{"split across writes", []string{"\b\b\b\b 4", "2%"}, "[42]"},
+		{"file name percentage ignored", []string{"Extracting  100% Pure.mkv  "}, "[]"},
+		{"only rising values", []string{"\b\b\b\b 50%\b\b\b\b 30%\b\b\b\b 60%"}, "[50 60]"},
+		{"over 100 ignored", []string{"\b\b\b\b999%"}, "[]"},
+		{"text after backspaces ignored", []string{"\b\b\b\b  OK 50%"}, "[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := []int{}
+			p := &percentScanner{fn: func(n int) { got = append(got, n) }}
+			for _, c := range tc.chunks {
+				_, _ = p.Write([]byte(c))
+			}
+			if fmt.Sprint(got) != tc.want {
+				t.Errorf("progress = %v, want %s", got, tc.want)
+			}
+		})
 	}
 }

@@ -788,6 +788,11 @@ components:
         error: { type: string }
         extract_state: { $ref: '#/components/schemas/ExtractState' }
         extract_error: { type: string }
+        extract_progress:
+          type: integer
+          description: >-
+            Percent of a running extraction (extract_state=extracting).
+            Absent while unknown and once the extraction has ended.
         scheduled_at: { type: string, format: date-time }
         retry_after:
           type: string

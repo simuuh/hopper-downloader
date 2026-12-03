@@ -18,6 +18,9 @@ export interface QueueItem {
   error?: string
   extract_state?: ExtractState
   extract_error?: string
+  // Percent of a running extraction; absent while unknown (an unrar that
+  // prints no progress) and outside 'extracting'.
+  extract_progress?: number
   scheduled_at?: string
   // retry_after/captcha_url reflect a hoster's free-download fallback
   // asking the client to wait or solve a captcha (see

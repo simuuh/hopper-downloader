@@ -771,6 +771,9 @@ export function QueuePage({
             // Parts not started yet are estimated (see lib/progress.ts).
             const { totalBytes: totalSize, percent, speed: groupSpeed, etaSeconds, estimated } = packageProgress(group.items)
             const doneCount = group.items.filter((i) => i.state === 'done').length
+            // One archive is extracted at a time, so the highest value is
+            // the running one's.
+            const extractPercent = Math.max(0, ...group.items.map((i) => (i.extract_state === 'extracting' ? (i.extract_progress ?? 0) : 0)))
             const has = (s: ItemState) => group.items.some((i) => i.state === s)
             const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
             return (
@@ -795,12 +798,17 @@ export function QueuePage({
                       {formatBytes(totalSize)}
                       {groupSpeed > 0 && ` · ${formatSpeed(groupSpeed)}`}
                       {etaSeconds > 0 && ` · ETA ${formatCountdown(etaSeconds)}`}
+                      {extractPercent > 0 && ` · extracting ${extractPercent}%`}
                       {groupFinished && ` · finished ${formatFinished(finishedAt(group.items))}`}
                       {groupFinished && pkgId && ` · ${packagesById.get(pkgId)?.path || group.name}/`}
                     </span>
                     {(totalSize > 0 || doneCount > 0) && (
-                      <span className="pkg-progress" title={`${Math.round(percent)}%`}>
-                        <span className={`progress-fill state-${state}`} style={{ width: `${percent}%` }} />
+                      <span className="pkg-progress" title={extractPercent > 0 ? `extracting ${extractPercent}%` : `${Math.round(percent)}%`}>
+                        {extractPercent > 0 ? (
+                          <span className="progress-fill extracting" style={{ width: `${extractPercent}%` }} />
+                        ) : (
+                          <span className={`progress-fill state-${state}`} style={{ width: `${percent}%` }} />
+                        )}
                       </span>
                     )}
                     {extracted && <span className="badge state-done">extracted</span>}

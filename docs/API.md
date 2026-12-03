@@ -95,8 +95,8 @@ Valid for an item that's `state: "done"` and either never extracted (no
 `extract_pending`) or with `extract_state: "extract_failed"`; works whether auto-extract is on or
 not. Anything else (extracting, extracted, not done) is `400`. Resets
 `extract_state` to `extract_pending` and runs extraction in the background; watch `/ws` for
-the item transitioning to `extracting` and then `extracted` or
-`extract_failed`. `password`, if given, is tried ahead of the persisted
+the item transitioning to `extracting` (with `extract_progress` in
+percent, once known) and then `extracted` or `extract_failed`. `password`, if given, is tried ahead of the persisted
 `extract_passwords` (see `POST /settings`) for this attempt only — it's
 never written to settings. `409` if another part of the archive isn't
 done yet or the archive is already being extracted; `400` if the

@@ -6,11 +6,13 @@ more detail than fits here.
 
 ## Extraction runs forever or shows "Extracting…"
 
-Since the progress-logging fix, hopperd logs `queue: extract still
-running` with an elapsed time every 60s while a real extraction is in
-progress — check hopperd's logs first to tell "genuinely still running" (a
-large multi-part RAR set can legitimately take many minutes) apart from
-"actually stuck".
+A running extraction shows its progress in percent in the queue
+("Extracting… 45%" and the bar). If the percentage keeps rising, it is
+working — a large multi-part RAR set can legitimately take many minutes.
+An unrar that prints no progress leaves it at "Extracting…" without a
+number; then hopperd's log helps: it says `queue: extract still running`
+with an elapsed time every 60s while a real extraction is in progress,
+which tells "genuinely still running" apart from "actually stuck".
 
 **If hopperd restarted while an item showed "Extracting…":** that
 extraction was killed along with the process that started it. On the next

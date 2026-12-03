@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,7 @@ func TestExtractZip_RoundTrip(t *testing.T) {
 
 	destDir := filepath.Join(dir, "out")
 	e := &Extractor{}
-	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil)
+	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -71,7 +72,7 @@ func TestExtractZip_RejectsPathTraversal(t *testing.T) {
 
 	destDir := filepath.Join(dir, "out")
 	e := &Extractor{}
-	if _, err := e.Extract(context.Background(), archivePath, destDir, "", nil); err == nil {
+	if _, err := e.Extract(context.Background(), archivePath, destDir, "", nil, nil); err == nil {
 		t.Fatal("expected an error rejecting the path-traversal entry, got nil")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "escape.txt")); err == nil {
@@ -112,7 +113,7 @@ func TestExtractTarGz_RoundTrip(t *testing.T) {
 
 	destDir := filepath.Join(dir, "out")
 	e := &Extractor{}
-	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil)
+	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -132,7 +133,7 @@ func TestExtractTarGz_RejectsPathTraversal(t *testing.T) {
 
 	destDir := filepath.Join(dir, "out")
 	e := &Extractor{}
-	if _, err := e.Extract(context.Background(), archivePath, destDir, "", nil); err == nil {
+	if _, err := e.Extract(context.Background(), archivePath, destDir, "", nil, nil); err == nil {
 		t.Fatal("expected an error rejecting the path-traversal entry, got nil")
 	}
 }
@@ -170,7 +171,7 @@ func TestExtractTarBz2_RoundTrip(t *testing.T) {
 
 	destDir := filepath.Join(dir, "out")
 	e := &Extractor{}
-	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil)
+	res, err := e.Extract(context.Background(), archivePath, destDir, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -190,7 +191,38 @@ func TestExtract_UnsupportedFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &Extractor{}
-	if _, err := e.Extract(context.Background(), path, filepath.Join(dir, "out"), "", nil); err == nil {
+	if _, err := e.Extract(context.Background(), path, filepath.Join(dir, "out"), "", nil, nil); err == nil {
 		t.Fatal("expected ErrUnsupportedFormat, got nil")
+	}
+}
+
+func TestExtract_ReportsProgress(t *testing.T) {
+	// Incompressible content, so the compressed tar is read in several
+	// chunks as well.
+	data := make([]byte, 600<<10)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(data)
+	files := map[string]string{"a.bin": string(data[:300<<10]), "b.bin": string(data[300<<10:])}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "archive.zip")
+	writeZipFixture(t, zipPath, files)
+	tgzPath := filepath.Join(dir, "archive.tar.gz")
+	writeTarGzFixture(t, tgzPath, files)
+
+	for _, path := range []string{zipPath, tgzPath} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			var got []int
+			e := &Extractor{}
+			if _, err := e.Extract(context.Background(), path, filepath.Join(dir, "out-"+filepath.Base(path)), "", nil, func(p int) { got = append(got, p) }); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) < 2 || got[len(got)-1] != 100 {
+				t.Fatalf("progress = %v, want several steps ending at 100", got)
+			}
+			for i := 1; i < len(got); i++ {
+				if got[i] <= got[i-1] {
+					t.Fatalf("progress = %v, want strictly rising", got)
+				}
+			}
+		})
 	}
 }
