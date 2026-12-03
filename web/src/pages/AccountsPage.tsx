@@ -85,8 +85,11 @@ function CredentialInputs({
     <>
       {fields.map((f) => (
         <label key={f.name} className="cred-field">
-          {f.label}
-          {!f.required && <span className="hint"> (optional)</span>}
+          {/* One element, so the flex column keeps the hint on the label's line. */}
+          <span>
+            {f.label}
+            {!f.required && <span className="hint"> (optional)</span>}
+          </span>
           <input
             {...literalText}
             type={f.secret ? 'password' : 'text'}
