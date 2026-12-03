@@ -282,13 +282,13 @@ AllDebrid's "delayed" links are polled every 5 s for up to 2 min.
 
 | Plugin | Verified | Unverified |
 | --- | --- | --- |
-| realdebrid | endpoints, auth, `/hosts/status`, free-account `/user` shape | error code 9 = traffic exhausted |
+| realdebrid | endpoints, auth, `/hosts/status`, free-account `/user` shape; docs: error code 23 = traffic exhausted (9 = permission denied) | error code 23 on a live free account |
 | rapidgator | — (v2 API paths/params agree across several community clients, not checked against the live API) | everything, notably `premium_end_time` type, free-tier `/file/download` POST shape, "Session doesn't exist" wording |
 | onefichier | base URL, auth header, `file/info`, `download/get_token` | `user/info` response (premium-expiry field name), free-tier `delay`, wording of `KO` messages (not found vs. flood) |
 | katfile | full API incl. two-key auth, error envelope (errors use HTTP 200), date format | free-download flow end to end (not implemented) |
 | ddownload | full API endpoint list; no download endpoint exists | `status: 451` meaning |
 | hidecx | container + link JSON API, required headers | other `access_status` values |
-| alldebrid | docs; live: public `/v4/hosts`, error envelope | success bodies of `user/hosts`, `link/infos`, `link/unlock`, `link/delayed`, `user` |
+| alldebrid | docs; live: public `/v4/hosts`, error envelope | success bodies of `user/hosts`, `link/infos`, `link/unlock`, `link/delayed`, `user` (docs type `premiumUntil` as integer but quote it in the example; both are decoded) |
 | debridlink | docs; live: public `/downloader/hosts`, error envelope (HTTP 401 `badToken`) | success bodies of `downloader/add`, `account/infos` |
 | premiumize | docs; live: public `/services/list`, error envelope (HTTP 200) | success bodies of `transfer/directdl`, `account/info` |
 

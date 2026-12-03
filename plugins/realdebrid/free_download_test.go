@@ -36,7 +36,9 @@ func TestFetchFreeDownloadURL_TrafficExhaustedReturnsAccountRequired(t *testing.
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "traffic_exhausted", "error_code": rdErrorCodeTrafficExhausted})
+		// Literal 23 from the API docs' error-code table, not the constant,
+		// so a wrong constant fails this test.
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "traffic_exhausted", "error_code": 23})
 	}
 	p := newTestPlugin(t, http.HandlerFunc(handler), "test-token")
 

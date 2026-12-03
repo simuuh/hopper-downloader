@@ -21,7 +21,9 @@ style: `ss` instead of `ß`). Keep it short.
    that is not `_test.go`, except `plugins/internal/` and `directhttp`
    (generic HTTP, no API). A plugin that is not in the table is a
    finding of its own ("not in the research table").
-3. For each plugin read its non-test sources and note:
+3. For each plugin read **every** non-test `.go` file in its directory
+   (list them with Glob first; helpers like `client.go` or
+   `validate.go` hold endpoints too) and note:
    - the documentation URL from the package comment (usually line 2-6)
      and the API base URL constant,
    - every endpoint path and HTTP method it calls,
@@ -31,12 +33,19 @@ style: `ss` instead of `ß`). Keep it short.
      numeric codes),
    - any comment saying something is assumed, unverified or guessed.
    Do not copy secrets or referral links into the report.
+4. Before reporting that a plugin lacks something (a method, an
+   endpoint, error handling), Grep the whole plugin directory for it. A
+   claim about missing code needs the search that came back empty.
 
 ## 2. Compare with the current documentation
 
 For each plugin fetch the documentation URL from step 1. If a page
 cannot be fetched (Cloudflare, login wall, 403), say so for that hoster
-and do not guess. Fall back to a web search for an official changelog
+and do not guess. Name the reason: blocked by the fetch tool, DNS or
+network, login wall, or a JavaScript-only page that returns no content.
+Long pages come back truncated or summarized: if the section you need
+is missing from what you got, fetch again asking for that section
+verbatim before concluding anything from it. Fall back to a web search for an official changelog
 or status page, but mark anything not from the hoster itself as
 "secondary source".
 
