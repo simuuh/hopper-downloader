@@ -20,7 +20,7 @@ func TestExtractZip_StopsAtExpansionBudget(t *testing.T) {
 
 	dest := filepath.Join(dir, "out")
 	e := &Extractor{minBudget: 1 << 20}
-	_, err := e.Extract(context.Background(), archive, dest, "", nil)
+	_, err := e.Extract(context.Background(), archive, dest, "", nil, nil)
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Extract = %v, want ErrTooLarge", err)
 	}
@@ -35,7 +35,7 @@ func TestExtractTarGz_StopsAtExpansionBudget(t *testing.T) {
 	writeTarGzFixture(t, archive, map[string]string{"zeros.bin": zeros})
 
 	e := &Extractor{minBudget: 1 << 20}
-	_, err := e.Extract(context.Background(), archive, filepath.Join(dir, "out"), "", nil)
+	_, err := e.Extract(context.Background(), archive, filepath.Join(dir, "out"), "", nil, nil)
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Extract = %v, want ErrTooLarge", err)
 	}
@@ -51,7 +51,7 @@ func TestExtractZip_TooManyEntries(t *testing.T) {
 	writeZipFixture(t, archive, files)
 
 	e := &Extractor{maxEntries: 3}
-	_, err := e.Extract(context.Background(), archive, filepath.Join(dir, "out"), "", nil)
+	_, err := e.Extract(context.Background(), archive, filepath.Join(dir, "out"), "", nil, nil)
 	if !errors.Is(err, ErrTooManyEntries) {
 		t.Fatalf("Extract = %v, want ErrTooManyEntries", err)
 	}
@@ -70,7 +70,7 @@ func TestExtract_StopsOnCancelledContext(t *testing.T) {
 	cancel()
 	e := &Extractor{}
 	for _, archive := range []string{zipPath, tarPath} {
-		_, err := e.Extract(ctx, archive, filepath.Join(dir, "out-"+filepath.Base(archive)), "", nil)
+		_, err := e.Extract(ctx, archive, filepath.Join(dir, "out-"+filepath.Base(archive)), "", nil, nil)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: Extract = %v, want context.Canceled", filepath.Base(archive), err)
 		}

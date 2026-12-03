@@ -927,6 +927,9 @@ textarea.url-input {
 .progress-fill.state-error {
   background: var(--state-error);
 }
+.progress-fill.extracting {
+  background: var(--accent);
+}
 
 .progress-text {
   display: flex;

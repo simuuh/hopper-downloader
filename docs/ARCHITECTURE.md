@@ -331,7 +331,12 @@ Only one archive group extracts at a time (`Manager.extractSlot`, like
 a download slot): unrar already uses every core, and parallel
 extractions on one volume are slower in total. A group waiting for the
 slot shows `extract_queued`; the 30-minute `extractTimeout` only starts
-once it extracts. An archive being extracted can't be removed from the
+once it extracts. While it runs, its progress goes to the group's items
+as `extract_progress` (percent), published at most once a second and not
+persisted: zip counts written bytes against the declared sizes, tar the
+compressed bytes read, RAR takes the percentage unrar redraws after
+backspaces (unrar 6.21 prints it to a pipe too, across the whole volume
+set). An archive being extracted can't be removed from the
 queue (`Cancel` returns `ErrExtractInProgress`): unrar would keep running
 and its result, and the delete-after cleanup, would be lost. One that is
 still queued can be removed; right before extracting, `beginExtraction`

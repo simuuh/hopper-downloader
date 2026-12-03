@@ -134,7 +134,12 @@ type Item struct {
 	// Manager.maybeExtract/runExtraction.
 	ExtractState ExtractState `json:"extract_state,omitempty"`
 	ExtractError string       `json:"extract_error,omitempty"`
-	ScheduledAt  *time.Time   `json:"scheduled_at,omitempty"`
+	// ExtractProgress is how far a running extraction has got, in
+	// percent; 0 while unknown (unrar printed none yet) and outside
+	// ExtractStateExtracting. Kept in memory and published, not written
+	// on every change (see Manager.setExtractProgress).
+	ExtractProgress int        `json:"extract_progress,omitempty"`
+	ScheduledAt     *time.Time `json:"scheduled_at,omitempty"`
 	// RetryAfter/CaptchaURL reflect a hoster's plugins.FreeDownloader
 	// fallback asking the client to wait or solve a captcha before a free/
 	// limited download can proceed (see queue.Manager.run's free-download

@@ -57,7 +57,7 @@ type AccountFailureReporter interface {
 // only on the interface so it stays testable without shelling out to a
 // real unrar binary.
 type Extractor interface {
-	Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string) (*extract.Result, error)
+	Extract(ctx context.Context, srcPath, destDir, pkgPassword string, userPasswords []string, progress extract.Progress) (*extract.Result, error)
 }
 
 // StatsRecorder records completed/failed downloads for the stats
@@ -1557,6 +1557,11 @@ var (
 // which reads as hung rather than working.
 const extractProgressInterval = 60 * time.Second
 
+// extractProgressPublishInterval spaces out the progress updates
+// runExtraction publishes: each one is an event per archive part, and a
+// set of fifty parts at one percent a second would flood the WebSocket.
+const extractProgressPublishInterval = time.Second
+
 // allPartsOnDisk verifies every sibling's resolved file actually exists,
 // rather than trusting in-memory Item.State alone — see diskCheckAttempts.
 func (m *Manager) allPartsOnDisk(siblings []*Item) (bool, error) {
@@ -1713,7 +1718,18 @@ func (m *Manager) runExtraction(firstPart *Item, siblings []*Item, group, pkgPas
 		userPasswords = append([]string{extraPassword}, userPasswords...)
 	}
 
-	res, err := m.extractor.Extract(ctx, srcPath, destDir, pkgPassword, userPasswords)
+	// Called on the extractor's goroutine only, so lastPublish needs no
+	// lock. 100 always goes out, so the bar doesn't stop short.
+	var lastPublish time.Time
+	progress := func(pct int) {
+		if pct < 100 && time.Since(lastPublish) < extractProgressPublishInterval {
+			return
+		}
+		lastPublish = time.Now()
+		m.setExtractProgress(firstPart.PackageID, group, pct)
+	}
+
+	res, err := m.extractor.Extract(ctx, srcPath, destDir, pkgPassword, userPasswords, progress)
 	close(progressDone)
 	elapsed := time.Since(start).Round(time.Second)
 
@@ -1770,10 +1786,39 @@ func (m *Manager) setExtractState(packageID, group string, state ExtractState, e
 		}
 		sib.ExtractState = state
 		sib.ExtractError = errMsg
+		sib.ExtractProgress = 0
 		sib.UpdatedAt = time.Now()
 		if err := m.store.PutItem(sib); err != nil {
 			m.log.Error("queue: persist item", "item_id", sib.ID, "error", err)
 		}
+		cp := *sib
+		updated = append(updated, &cp)
+	}
+	m.mu.Unlock()
+
+	for _, it := range updated {
+		m.publishItem(it)
+	}
+}
+
+// setExtractProgress updates ExtractProgress on every item of
+// packageID+group that is still being extracted and publishes them. It
+// doesn't persist: the value is only meaningful while hopperd runs, and
+// beginExtraction and setExtractState reset it.
+func (m *Manager) setExtractProgress(packageID, group string, pct int) {
+	m.mu.Lock()
+	var updated []*Item
+	for _, sib := range m.items {
+		if sib.PackageID != packageID || sib.Filename == "" || sib.ExtractState != ExtractStateExtracting {
+			continue
+		}
+		if !extract.IsArchive(sib.Filename) || extract.GroupBase(sib.Filename) != group {
+			continue
+		}
+		if sib.ExtractProgress == pct {
+			continue
+		}
+		sib.ExtractProgress = pct
 		cp := *sib
 		updated = append(updated, &cp)
 	}
@@ -1842,6 +1887,7 @@ func (m *Manager) beginExtraction(packageID, group string, siblings []*Item) boo
 		}
 		sib.ExtractState = ExtractStateExtracting
 		sib.ExtractError = ""
+		sib.ExtractProgress = 0
 		sib.UpdatedAt = time.Now()
 		if err := m.store.PutItem(sib); err != nil {
 			m.log.Error("queue: persist item", "item_id", sib.ID, "error", err)
