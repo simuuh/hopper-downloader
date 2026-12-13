@@ -390,7 +390,12 @@ extraction gets `409` instead of a second `unrar` on the same files.
   needs no CORS preflight), so any website could otherwise start
   downloads. The user starts the items in the Web UI.
 - Package naming: the `package` field, else the release name from the
-  file names; a referring site's hostname never names a release.
+  file names; a referring site's hostname never names a release. A
+  `package` field that is a link ID (one run of letters and digits, ≥ 12
+  long, ≥ 3 digit runs — some link sites send a random token) is ignored.
+  When no release name is known (plain links, file-ID URLs), the name is
+  provisional and the package is renamed on its first resolve (see
+  [Queue](#queue)).
 
 ## DLC containers
 
