@@ -1424,7 +1424,13 @@ func (m *Manager) complete(id string, res *downloader.Result) {
 // parallelFiles > 1, parts can finish in any order, so the part that
 // happens to finish *last* is whichever one actually observes the group
 // as complete.
-func (m *Manager) maybeExtract(it *Item) {
+func (m *Manager) maybeExtract(it *Item) { m.tryExtract(it, false) }
+
+// tryExtract is maybeExtract. With onlyIfPending (recheckPendingExtractions)
+// it gives up once it holds the group's claim if its item is no longer
+// ExtractStatePending: the caller's snapshot can be stale, and the group
+// may have been extracted — claim already released — in the meantime.
+func (m *Manager) tryExtract(it *Item, onlyIfPending bool) {
 	if m.extractor == nil || m.extractSettings == nil {
 		return
 	}
@@ -1504,6 +1510,17 @@ func (m *Manager) maybeExtract(it *Item) {
 	m.extractTriggered[triggerKey] = true
 	m.extractTriggeredMu.Unlock()
 
+	if onlyIfPending {
+		m.mu.RLock()
+		live, ok := m.items[it.ID]
+		stillPending := ok && live.ExtractState == ExtractStatePending
+		m.mu.RUnlock()
+		if !stillPending {
+			m.releaseExtractClaim(triggerKey)
+			return
+		}
+	}
+
 	pkgPassword := ""
 	if pkg != nil {
 		pkgPassword = pkg.Password
@@ -1579,7 +1596,7 @@ func (m *Manager) recheckPendingExtractions(pkgID string) {
 	}
 	m.mu.RUnlock()
 	for _, it := range groups {
-		m.maybeExtract(it)
+		m.tryExtract(it, true)
 	}
 }
 
