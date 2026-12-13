@@ -134,14 +134,20 @@ the rest of the queue loads.
   one package per release named after its GroupBase. Non-archive links
   go into one package; a single plain link without a name stays
   package-less.
-- Placeholder names: hoster URLs often carry only a file ID, so the real
-  name is unknown until `Resolve`. A package named by a placeholder (no
-  name → "Links <date>", or `AddOptions.ProvisionalName` from CnL) is
-  `AutoName`. In `run()`, right before the first download path of the
-  package is computed, `settlePackageName` renames it to the release
-  (GroupBase of the resolved file, else the name without extension) and
-  clears the flag — the first item to start decides, so all files share
-  one folder. A manual rename or "save to" path also clears it.
+- Placeholder packages: hoster URLs often carry only a file ID, so the
+  real name is unknown until `Resolve`, and one Click'n'Load submission
+  can hold several releases. A package named by a placeholder (no name →
+  "Links <date>", or `AddOptions.ProvisionalName` from CnL) is
+  `AutoName`. In `run()`, right before an item's download path is
+  computed, `placeByRelease` stores the resolved file name on the item
+  and moves it to the package of its release: the package holding its
+  archive group, else one split from the same placeholder with the same
+  name, else a new one named after the release (GroupBase, or the file
+  name without extension) with `SplitFrom` set to the placeholder. The
+  placeholder is removed once empty. Extraction in a split package also
+  waits for the placeholder's unnamed items (they may be its parts). A
+  manual rename or "save to" path clears `AutoName` and stops the
+  regrouping.
 - `addMu` serializes the decision so two concurrent submissions of the
   same release can't both create a package.
 
@@ -329,6 +335,11 @@ mounts). The outcome is set on every item of the group. When it does
 *not* extract, it logs why: auto-extract off, parts paused or failed
 (they won't finish on their own), or the first part missing from the
 package; parts merely still downloading are logged at debug level.
+An unfinished item of the package whose file name is still unknown
+(hoster URL with only a file ID) may be a missing part, so the group
+waits for it too. Because such an item, once named, may belong to
+another group, `complete()` and `Cancel` re-check every
+`extract_pending` group of the package (`recheckPendingExtractions`).
 Archives are extracted next to their parts, into the package folder; an
 archive without a package gets a folder of its own named after it, so
 its files can't overwrite other downloads in the downloads root.
@@ -394,8 +405,8 @@ extraction gets `409` instead of a second `unrar` on the same files.
   `package` field that is a link ID (one run of letters and digits, ≥ 12
   long, ≥ 3 digit runs — some link sites send a random token) is ignored.
   When no release name is known (plain links, file-ID URLs), the name is
-  provisional and the package is renamed on its first resolve (see
-  [Queue](#queue)).
+  provisional and the items move to per-release packages as they are
+  resolved (see [Queue](#queue)).
 
 ## DLC containers
 

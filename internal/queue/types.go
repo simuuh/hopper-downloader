@@ -110,12 +110,17 @@ type Package struct {
 	// existing default behavior) — see Manager.SetPackagePath and
 	// PATCH /api/v1/packages/{id}.
 	Path string `json:"path,omitempty"`
-	// AutoName marks a placeholder name (a site's hostname, a link ID,
-	// "Links <date>") given while no file name was known. The first file
-	// a hoster resolves for the package replaces it with the release name,
-	// before any download path is computed; then the flag is cleared and
-	// the name stays, so all files of the package share one folder.
-	AutoName  bool      `json:"auto_name,omitempty"`
+	// AutoName marks a placeholder package: its name (a site's hostname,
+	// a link ID, "Links <date>") was given while no file name was known,
+	// and it may hold several releases. Each item moves to the package of
+	// its release once a hoster resolves its file name (see
+	// Manager.placeByRelease); the placeholder goes away when empty. A
+	// manual rename or "save to" path clears the flag.
+	AutoName bool `json:"auto_name,omitempty"`
+	// SplitFrom is the placeholder package this package's items came
+	// from. Its still unnamed items may be parts of an archive here, so
+	// extraction waits for them.
+	SplitFrom string    `json:"split_from,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

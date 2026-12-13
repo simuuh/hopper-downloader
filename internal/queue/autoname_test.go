@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,7 +50,7 @@ func TestAddLinks_ProvisionalNameTakesReleaseName(t *testing.T) {
 	if len(res.Packages) != 1 || !res.Packages[0].AutoName {
 		t.Fatalf("packages = %+v, want one AutoName package", res.Packages)
 	}
-	pkgID := res.Packages[0].ID
+	placeholder := res.Packages[0].ID
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -57,15 +59,111 @@ func TestAddLinks_ProvisionalNameTakesReleaseName(t *testing.T) {
 		waitForState(t, mgr, it.ID, StateDone, 3*time.Second)
 	}
 
-	pkg := mgr.packageSnapshot(pkgID)
-	if pkg == nil || pkg.Name != "Some.Release.2026" || pkg.AutoName {
-		t.Fatalf("package = %+v, want name Some.Release.2026 without AutoName", pkg)
+	if mgr.packageSnapshot(placeholder) != nil {
+		t.Error("the emptied placeholder package should be gone")
+	}
+	pkgs := packageNamesOf(mgr)
+	if len(pkgs) != 1 || pkgs[0] != "Some.Release.2026" {
+		t.Fatalf("packages = %v, want [Some.Release.2026]", pkgs)
 	}
 	for _, n := range []string{"Some.Release.2026.part1.rar", "Some.Release.2026.part2.rar"} {
 		if _, err := os.Stat(filepath.Join(baseDir, "Some.Release.2026", n)); err != nil {
 			t.Errorf("%s not in the release folder: %v", n, err)
 		}
 	}
+}
+
+// One submission, several releases, only file IDs in the URLs: every
+// release ends up in a package and folder of its own.
+func TestPlaceByRelease_SplitsReleases(t *testing.T) {
+	srv := fileIDServer(t, map[string]string{
+		"id1": "Release.A.2026.part1.rar",
+		"id2": "Release.B.2026.part1.rar",
+		"id3": "Release.A.2026.part2.rar",
+		"id4": "Clip.2026.mkv",
+	}, []byte("data"))
+	mgr, baseDir := newTestManager(t, newTestStore(t), Config{ParallelFiles: 2, PollInterval: 20 * time.Millisecond})
+
+	var links []LinkInput
+	for _, id := range []string{"id1", "id2", "id3", "id4"} {
+		links = append(links, LinkInput{URL: srv.URL + "/file/" + id})
+	}
+	res, err := mgr.AddLinks(links, "site.example", AddOptions{ProvisionalName: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr.Start(ctx)
+	for _, it := range res.Items {
+		waitForState(t, mgr, it.ID, StateDone, 3*time.Second)
+	}
+
+	got := packageNamesOf(mgr)
+	want := []string{"Clip.2026", "Release.A.2026", "Release.B.2026"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("packages = %v, want %v", got, want)
+	}
+	for _, f := range []string{
+		"Release.A.2026/Release.A.2026.part1.rar",
+		"Release.A.2026/Release.A.2026.part2.rar",
+		"Release.B.2026/Release.B.2026.part1.rar",
+		"Clip.2026/Clip.2026.mkv",
+	} {
+		if _, err := os.Stat(filepath.Join(baseDir, filepath.FromSlash(f))); err != nil {
+			t.Errorf("%s missing: %v", f, err)
+		}
+	}
+}
+
+// A package split from a placeholder waits for the placeholder's unnamed
+// items before extracting: one of them may be its next part.
+func TestPlaceByRelease_ExtractWaitsForPlaceholderItems(t *testing.T) {
+	srv := fileIDServer(t, map[string]string{
+		"id1": "Release.A.2026.part1.rar",
+		"id2": "Release.A.2026.part2.rar",
+	}, []byte("data"))
+	fe := &fakeExtractor{}
+	mgr, _ := newExtractTestManager(t, fe, &fakeExtractSettings{enabled: true}, 1)
+
+	res, err := mgr.AddLinks([]LinkInput{{URL: srv.URL + "/file/id1"}, {URL: srv.URL + "/file/id2"}},
+		"site.example", AddOptions{ProvisionalName: true, StartPaused: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr.Start(ctx)
+	if err := mgr.Resume(res.Items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	first := waitForState(t, mgr, res.Items[0].ID, StateDone, 3*time.Second)
+	if first.Filename != "Release.A.2026.part1.rar" {
+		t.Fatalf("Filename = %q", first.Filename)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if fe.callCount() != 0 {
+		t.Fatalf("extracted while part 2 was still unnamed in the placeholder")
+	}
+
+	if err := mgr.Resume(res.Items[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	waitForItemExtractState(t, mgr, first.ID, ExtractStateExtracted)
+	if fe.callCount() != 1 {
+		t.Errorf("extractor called %d times, want 1", fe.callCount())
+	}
+}
+
+func packageNamesOf(mgr *Manager) []string {
+	mgr.mu.RLock()
+	defer mgr.mu.RUnlock()
+	var out []string
+	for _, p := range mgr.packages {
+		out = append(out, p.Name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func TestAddLinks_ExplicitNameIsKept(t *testing.T) {
