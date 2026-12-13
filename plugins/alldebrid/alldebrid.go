@@ -244,11 +244,13 @@ func (p *Plugin) ValidateAccount(ctx context.Context, acc *plugins.Account) (*pl
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
+	// The docs' field table types premiumUntil as an integer, but their
+	// example response quotes it ("1545757200"); json.Number accepts both.
 	var data struct {
 		User struct {
-			IsPremium    bool  `json:"isPremium"`
-			IsTrial      bool  `json:"isTrial"`
-			PremiumUntil int64 `json:"premiumUntil"`
+			IsPremium    bool        `json:"isPremium"`
+			IsTrial      bool        `json:"isTrial"`
+			PremiumUntil json.Number `json:"premiumUntil"`
 		} `json:"user"`
 	}
 	if err := p.call(ctx, http.MethodGet, "/v4/user", token, nil, &data); err != nil {
@@ -260,9 +262,10 @@ func (p *Plugin) ValidateAccount(ctx context.Context, acc *plugins.Account) (*pl
 	}
 	u := data.User
 	info := &plugins.AccountInfo{Valid: true}
+	until, _ := u.PremiumUntil.Int64() // missing or null: 0, shown as plain "Premium"
 	switch {
-	case u.IsPremium && u.PremiumUntil > 0:
-		t := time.Unix(u.PremiumUntil, 0).UTC()
+	case u.IsPremium && until > 0:
+		t := time.Unix(until, 0).UTC()
 		info.ExpiresAt = &t
 		info.Label = "Premium until " + t.Format("2006-01-02")
 	case u.IsPremium:

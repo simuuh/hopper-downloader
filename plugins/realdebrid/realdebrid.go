@@ -263,10 +263,10 @@ func (p *Plugin) FetchDownloadURL(ctx context.Context, rawURL string, acc *plugi
 
 // rdErrorCodeTrafficExhausted is Real-Debrid's /unrestrict/link
 // error_code for "this account's free-tier daily traffic quota is used
-// up" — not verified against a live account (see the package doc
-// comment's confirmed/unconfirmed
-// split for /unrestrict/check and /unrestrict/link's success shape).
-const rdErrorCodeTrafficExhausted = 9
+// up". The value comes from the numeric error-code table in Real-Debrid's
+// API docs ("23 | Traffic exhausted"); 9 there is "Permission denied".
+// Not yet observed on a live free account.
+const rdErrorCodeTrafficExhausted = 23
 
 // unrestrictLinkResponse extends the plain {"download": "..."} shape
 // FetchDownloadURL decodes with the error fields Real-Debrid's API is

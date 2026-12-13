@@ -185,6 +185,20 @@ func TestValidateAccount(t *testing.T) {
 	}
 }
 
+// The API docs' example response quotes premiumUntil as a string while
+// the field table says integer; both shapes must decode.
+func TestValidateAccount_PremiumUntilAsString(t *testing.T) {
+	until := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	p := fakeAPI(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/v4/user":         reply(`{"status":"success","data":{"user":{"isPremium":true,"isTrial":false,"premiumUntil":"` + strconv.FormatInt(until.Unix(), 10) + `"}}}`),
+		"/v4.1/user/hosts": reply(userHosts),
+	})
+	info, err := p.ValidateAccount(context.Background(), &plugins.Account{Password: testKey})
+	if err != nil || !info.Valid || info.ExpiresAt == nil || !info.ExpiresAt.Equal(until) {
+		t.Fatalf("ValidateAccount = %+v, %v", info, err)
+	}
+}
+
 func TestValidateAccount_Free(t *testing.T) {
 	p := fakeAPI(t, map[string]func(http.ResponseWriter, *http.Request){
 		"/v4/user":         reply(`{"status":"success","data":{"user":{"isPremium":false,"isTrial":false,"premiumUntil":0}}}`),
