@@ -61,7 +61,9 @@ var ErrNoLinks = errors.New("queue: no valid links")
 // otherwise each release package is named after its GroupBase. Links that
 // aren't recognizable archive parts are collected into one package named
 // name (or added package-less when it's just a single link and no name was
-// given, same as AddLink).
+// given, same as AddLink). With opts.ProvisionalName, or without any name,
+// that package is AutoName: it is renamed to the release once its first
+// file is resolved, since hoster URLs often carry only a file ID.
 func (m *Manager) AddLinks(links []LinkInput, name string, opts AddOptions) (*AddResult, error) {
 	entries := m.expandLinks(links)
 	if len(entries) == 0 {
@@ -127,10 +129,10 @@ func (m *Manager) AddLinks(links []LinkInput, name string, opts AddOptions) (*Ad
 				m.setPackagePasswordIfEmpty(pkgID, opts.Password)
 			} else {
 				pkgName := g.base
-				if archiveGroups == 1 && strings.TrimSpace(name) != "" {
+				if archiveGroups == 1 && strings.TrimSpace(name) != "" && !opts.ProvisionalName {
 					pkgName = name
 				}
-				p, err := m.newPackage(pkgName, opts.Password)
+				p, err := m.newPackage(pkgName, opts.Password, false)
 				if err != nil {
 					return nil, err
 				}
@@ -138,10 +140,12 @@ func (m *Manager) AddLinks(links []LinkInput, name string, opts AddOptions) (*Ad
 			}
 		case len(g.entries) > 1 || strings.TrimSpace(name) != "":
 			pkgName := strings.TrimSpace(name)
+			autoName := opts.ProvisionalName
 			if pkgName == "" {
 				pkgName = "Links " + time.Now().Format("2006-01-02 15:04")
+				autoName = true
 			}
-			p, err := m.newPackage(pkgName, opts.Password)
+			p, err := m.newPackage(pkgName, opts.Password, autoName)
 			if err != nil {
 				return nil, err
 			}
@@ -323,8 +327,8 @@ func (m *Manager) filenamesInPackage(id string) map[string]bool {
 }
 
 // newPackage creates, persists and publishes an empty package.
-func (m *Manager) newPackage(name, password string) (*Package, error) {
-	pkg := &Package{ID: newID(), Name: name, Password: password, CreatedAt: time.Now()}
+func (m *Manager) newPackage(name, password string, autoName bool) (*Package, error) {
+	pkg := &Package{ID: newID(), Name: name, Password: password, AutoName: autoName, CreatedAt: time.Now()}
 	if err := m.store.PutPackage(pkg); err != nil {
 		return nil, fmt.Errorf("queue: persist package: %w", err)
 	}

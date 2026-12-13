@@ -428,7 +428,7 @@ func TestPackageName(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := packageName(c.source, c.urls); got != c.want {
+			if got, _ := packageName(c.source, c.urls); got != c.want {
 				t.Errorf("packageName(%q, %v) = %q, want %q", c.source, c.urls, got, c.want)
 			}
 		})

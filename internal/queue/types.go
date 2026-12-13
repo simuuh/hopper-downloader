@@ -109,7 +109,13 @@ type Package struct {
 	// downloads root, e.g. "movies/2026". Empty means "use Name" (the
 	// existing default behavior) — see Manager.SetPackagePath and
 	// PATCH /api/v1/packages/{id}.
-	Path      string    `json:"path,omitempty"`
+	Path string `json:"path,omitempty"`
+	// AutoName marks a placeholder name (a site's hostname, a link ID,
+	// "Links <date>") given while no file name was known. The first file
+	// a hoster resolves for the package replaces it with the release name,
+	// before any download path is computed; then the flag is cleared and
+	// the name stays, so all files of the package share one folder.
+	AutoName  bool      `json:"auto_name,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
