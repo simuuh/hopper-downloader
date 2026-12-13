@@ -864,7 +864,7 @@ func (m *Manager) run(it *Item, h *runHandle) {
 		break
 	}
 
-	m.settlePackageName(it.ID, info.Name)
+	m.placeByRelease(it, info.Name)
 	req := downloader.Request{
 		URL:          downloadURL,
 		RelPath:      m.relPathFor(it, info),
@@ -1513,15 +1513,24 @@ func (m *Manager) maybeExtract(it *Item) {
 	}
 }
 
-// unnamedUnfinishedLocked counts the unfinished items of package pkgID
-// whose file name is not known yet, and how many of those are paused or
-// failed. Caller holds m.mu.
+// unnamedUnfinishedLocked counts the unfinished items of package pkgID —
+// and of the placeholder it was split from — whose file name is not known
+// yet, and how many of those are paused or failed. Caller holds m.mu.
 func (m *Manager) unnamedUnfinishedLocked(pkgID string) (unnamed, stuck int) {
 	if pkgID == "" {
 		return 0, 0
 	}
+	// A package split from a placeholder (see placeByRelease) also waits
+	// for the placeholder's unnamed items: its missing parts are there.
+	from := ""
+	if p, ok := m.packages[pkgID]; ok {
+		from = p.SplitFrom
+	}
 	for _, sib := range m.items {
-		if sib.PackageID != pkgID || sib.Filename != "" || sib.State == StateDone {
+		if sib.Filename != "" || sib.State == StateDone {
+			continue
+		}
+		if sib.PackageID != pkgID && (from == "" || sib.PackageID != from) {
 			continue
 		}
 		unnamed++
@@ -1533,7 +1542,8 @@ func (m *Manager) unnamedUnfinishedLocked(pkgID string) (unnamed, stuck int) {
 }
 
 // recheckPendingExtractions runs maybeExtract once for every archive group
-// of package pkgID that waits for its parts (ExtractStatePending). An
+// of package pkgID, and of the packages split from the same placeholder,
+// that waits for its parts (ExtractStatePending). An
 // archive group can be held back by an item of another group, or one
 // whose name was unknown; when that item finishes, nothing of the waiting
 // group completes, so the check has to come from here.
@@ -1542,13 +1552,26 @@ func (m *Manager) recheckPendingExtractions(pkgID string) {
 		return
 	}
 	m.mu.RLock()
+	// Packages split from the same placeholder wait on its unnamed items
+	// too, so they are checked along with it.
+	related := map[string]bool{pkgID: true}
+	root := pkgID
+	if p, ok := m.packages[pkgID]; ok && p.SplitFrom != "" {
+		root = p.SplitFrom
+		related[root] = true
+	}
+	for _, p := range m.packages {
+		if p.SplitFrom == root {
+			related[p.ID] = true
+		}
+	}
 	groups := map[string]*Item{}
 	for _, it := range m.items {
-		if it.PackageID != pkgID || it.State != StateDone || it.ExtractState != ExtractStatePending ||
+		if !related[it.PackageID] || it.State != StateDone || it.ExtractState != ExtractStatePending ||
 			it.Filename == "" || !extract.IsArchive(it.Filename) {
 			continue
 		}
-		g := extract.GroupBase(it.Filename)
+		g := it.PackageID + "|" + extract.GroupBase(it.Filename)
 		if _, ok := groups[g]; !ok {
 			cp := *it
 			groups[g] = &cp
@@ -3117,40 +3140,118 @@ func (m *Manager) discardIfCancelled(h *runHandle, id, relPath string) {
 	}
 }
 
-// settlePackageName fixes the folder of item id's package before the
-// item's download path is computed. An AutoName package takes the release
-// name of resolvedName (the item's own Filename wins if set): the GroupBase
-// of an archive part, else the name without its extension. Whatever
-// happens, AutoName is cleared — the first item to start decides, so a
-// later item never downloads into a different folder than an earlier one.
-// An explicit "save to" path is left alone.
-func (m *Manager) settlePackageName(id, resolvedName string) {
+// placeByRelease moves item id out of a placeholder package (AutoName)
+// into the package of its release, before the item's download path is
+// computed. A link site can hand over several releases in one
+// Click'n'Load submission whose URLs carry only file IDs, so they can't
+// be told apart until a hoster resolves each file. resolvedName is the
+// hoster's file name (the item's own Filename wins if set); it is stored
+// on the item so grouping and extraction see it from now on.
+//
+// An archive part joins the package that already holds its group
+// (extract.GroupBase), as AddLinks would have done; a plain file joins a
+// package split from the same placeholder under the same name. Otherwise
+// a new package named after the release is created; its SplitFrom points
+// back to the placeholder, whose unnamed items may still be parts of it
+// (see unnamedUnfinishedLocked). The placeholder is removed once empty.
+// Without a usable name the item stays where it is. local is run()'s own
+// copy of the item; it is updated on a move, since relPathFor reads its
+// PackageID and Filename.
+func (m *Manager) placeByRelease(local *Item, resolvedName string) {
+	id := local.ID
 	m.mu.Lock()
 	it, ok := m.items[id]
 	if !ok {
 		m.mu.Unlock()
 		return
 	}
-	pkg, ok := m.packages[it.PackageID]
-	if !ok || !pkg.AutoName {
-		m.mu.Unlock()
-		return
-	}
-	pkg.AutoName = false
+	from, ok := m.packages[it.PackageID]
 	name := it.Filename
 	if name == "" {
 		name = resolvedName
 	}
-	if release := releaseName(name); release != "" && pkg.Path == "" {
-		pkg.Name = release
+	release := releaseName(name)
+	if !ok || !from.AutoName || release == "" {
+		m.mu.Unlock()
+		return
 	}
-	cp := *pkg
-	if err := m.store.PutPackage(&cp); err != nil {
-		m.log.Error("queue: persist package", "package_id", cp.ID, "error", err)
+
+	var target *Package
+	created := false
+	if extract.IsArchive(name) {
+		target = m.packageForGroupLocked(strings.ToLower(release), from.ID)
+	} else {
+		target = m.splitPackageNamedLocked(from.ID, release)
 	}
+	if target == nil {
+		target = &Package{ID: newID(), Name: release, Password: from.Password, SplitFrom: from.ID, CreatedAt: time.Now()}
+		m.packages[target.ID] = target
+		created = true
+	} else if target.SplitFrom == "" {
+		target.SplitFrom = from.ID
+		created = true // changed, persist and publish below
+	}
+	var pkgCopy *Package
+	if created {
+		if err := m.store.PutPackage(target); err != nil {
+			m.log.Error("queue: persist package", "package_id", target.ID, "error", err)
+		}
+		cp := *target
+		pkgCopy = &cp
+	}
+
+	it.Filename = name
+	it.PackageID = target.ID
+	it.UpdatedAt = time.Now()
+	if err := m.store.PutItem(it); err != nil {
+		m.log.Error("queue: persist item", "item_id", id, "error", err)
+	}
+	itemCopy := *it
 	m.mu.Unlock()
-	m.log.Info("queue: package named after its first file", "package_id", cp.ID, "package", cp.Name)
-	m.publish(Event{Type: EventPackageUpdated, Package: &cp})
+
+	m.log.Info("queue: item moved to the package of its release", "item_id", id, "file", name, "package", target.Name, "from", from.Name)
+	if pkgCopy != nil {
+		m.publish(Event{Type: EventPackageUpdated, Package: pkgCopy})
+	}
+	m.publishItem(&itemCopy)
+	m.removePackageIfEmpty(from.ID)
+	// One unnamed item fewer in the placeholder: an archive split from it
+	// may have waited only for this one.
+	m.recheckPendingExtractions(from.ID)
+	local.PackageID, local.Filename = itemCopy.PackageID, itemCopy.Filename
+}
+
+// packageForGroupLocked is findPackageForGroup for a caller holding m.mu,
+// skipping package exclude.
+func (m *Manager) packageForGroupLocked(key, exclude string) *Package {
+	var best *Package
+	for _, it := range m.items {
+		if it.PackageID == "" || it.PackageID == exclude || it.Filename == "" || !extract.IsArchive(it.Filename) {
+			continue
+		}
+		if strings.ToLower(extract.GroupBase(it.Filename)) != key {
+			continue
+		}
+		p, ok := m.packages[it.PackageID]
+		if !ok {
+			continue
+		}
+		if best == nil || p.CreatedAt.After(best.CreatedAt) {
+			best = p
+		}
+	}
+	return best
+}
+
+// splitPackageNamedLocked returns the package split from placeholder from
+// that is called name (case-insensitively), or nil. Caller holds m.mu.
+func (m *Manager) splitPackageNamedLocked(from, name string) *Package {
+	for _, p := range m.packages {
+		if p.SplitFrom == from && strings.EqualFold(p.Name, name) {
+			return p
+		}
+	}
+	return nil
 }
 
 // releaseName derives a package name from a file name: the release
