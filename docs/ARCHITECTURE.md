@@ -329,6 +329,11 @@ mounts). The outcome is set on every item of the group. When it does
 *not* extract, it logs why: auto-extract off, parts paused or failed
 (they won't finish on their own), or the first part missing from the
 package; parts merely still downloading are logged at debug level.
+An unfinished item of the package whose file name is still unknown
+(hoster URL with only a file ID) may be a missing part, so the group
+waits for it too. Because such an item, once named, may belong to
+another group, `complete()` and `Cancel` re-check every
+`extract_pending` group of the package (`recheckPendingExtractions`).
 Archives are extracted next to their parts, into the package folder; an
 archive without a package gets a folder of its own named after it, so
 its files can't overwrite other downloads in the downloads root.

@@ -1411,6 +1411,7 @@ func (m *Manager) complete(id string, res *downloader.Result) {
 	m.publishItem(&cp)
 
 	m.maybeExtract(&cp)
+	m.recheckPendingExtractions(cp.PackageID)
 	m.checkFinished(id)
 }
 
@@ -1443,6 +1444,10 @@ func (m *Manager) maybeExtract(it *Item) {
 	var firstPart *Item
 	var siblings []*Item
 	pending, stuck := 0, 0
+	// unnamed counts unfinished items whose file name is still unknown
+	// (hoster URLs with only a file ID): any of them may be a missing
+	// part of this archive, and unrar would fail on the incomplete set.
+	unnamed, unnamedStuck := m.unnamedUnfinishedLocked(it.PackageID)
 	for _, sib := range m.items {
 		if sib.PackageID != it.PackageID || sib.Filename == "" {
 			continue
@@ -1476,6 +1481,13 @@ func (m *Manager) maybeExtract(it *Item) {
 	case pending > 0:
 		m.log.Debug("queue: extract waits for remaining parts", "item_id", it.ID, "archive", group, "pending", pending)
 		return
+	case unnamedStuck > 0:
+		m.log.Info("queue: extract waits for items with a still unknown file name that won't finish on their own (paused or failed); start, retry or remove them",
+			"item_id", it.ID, "archive", group, "waiting_for", unnamedStuck)
+		return
+	case unnamed > 0:
+		m.log.Debug("queue: extract waits for items with a still unknown file name", "item_id", it.ID, "archive", group, "unnamed", unnamed)
+		return
 	case firstPart == nil:
 		const msg = "first part of the archive is not in this package"
 		m.log.Warn("queue: extract: "+msg+", nothing extracted", "item_id", it.ID, "archive", group)
@@ -1498,6 +1510,53 @@ func (m *Manager) maybeExtract(it *Item) {
 	}
 	if !m.startExtraction(func() { m.runExtraction(firstPart, siblings, group, pkgPassword, "") }) {
 		m.releaseExtractClaim(triggerKey)
+	}
+}
+
+// unnamedUnfinishedLocked counts the unfinished items of package pkgID
+// whose file name is not known yet, and how many of those are paused or
+// failed. Caller holds m.mu.
+func (m *Manager) unnamedUnfinishedLocked(pkgID string) (unnamed, stuck int) {
+	if pkgID == "" {
+		return 0, 0
+	}
+	for _, sib := range m.items {
+		if sib.PackageID != pkgID || sib.Filename != "" || sib.State == StateDone {
+			continue
+		}
+		unnamed++
+		if sib.State == StatePaused || sib.State == StateError {
+			stuck++
+		}
+	}
+	return unnamed, stuck
+}
+
+// recheckPendingExtractions runs maybeExtract once for every archive group
+// of package pkgID that waits for its parts (ExtractStatePending). An
+// archive group can be held back by an item of another group, or one
+// whose name was unknown; when that item finishes, nothing of the waiting
+// group completes, so the check has to come from here.
+func (m *Manager) recheckPendingExtractions(pkgID string) {
+	if pkgID == "" {
+		return
+	}
+	m.mu.RLock()
+	groups := map[string]*Item{}
+	for _, it := range m.items {
+		if it.PackageID != pkgID || it.State != StateDone || it.ExtractState != ExtractStatePending ||
+			it.Filename == "" || !extract.IsArchive(it.Filename) {
+			continue
+		}
+		g := extract.GroupBase(it.Filename)
+		if _, ok := groups[g]; !ok {
+			cp := *it
+			groups[g] = &cp
+		}
+	}
+	m.mu.RUnlock()
+	for _, it := range groups {
+		m.maybeExtract(it)
 	}
 }
 
@@ -2725,6 +2784,9 @@ func (m *Manager) Cancel(id string) error {
 		}
 	}
 	defer m.removePackageIfEmpty(pkgID)
+	// The removed item may have been what a waiting archive group of the
+	// package was held back by.
+	defer m.recheckPendingExtractions(pkgID)
 
 	if wasDownloading {
 		m.activeMu.Lock()
