@@ -864,6 +864,7 @@ func (m *Manager) run(it *Item, h *runHandle) {
 		break
 	}
 
+	m.settlePackageName(it.ID, info.Name)
 	req := downloader.Request{
 		URL:          downloadURL,
 		RelPath:      m.relPathFor(it, info),
@@ -2078,8 +2079,13 @@ func extractRetryable(s ExtractState) bool {
 
 // AddOptions customizes a newly added Item.
 type AddOptions struct {
-	Priority    Priority
-	ScheduledAt *time.Time
+	// ProvisionalName says the name passed to AddLinks is only a
+	// placeholder (no release name was known). Archive releases are then
+	// named after their files, and a package of plain links is marked
+	// Package.AutoName so it takes the release name once resolved.
+	ProvisionalName bool
+	Priority        Priority
+	ScheduledAt     *time.Time
 	// HosterKey overrides plugin auto-detection when set.
 	HosterKey string
 	// Filename overrides the hoster-reported filename when set.
@@ -2664,6 +2670,7 @@ func (m *Manager) SetPackagePath(id, path string) (*Package, error) {
 		return nil, ErrNotFound
 	}
 	pkg.Path = path
+	pkg.AutoName = false
 	cp := *pkg
 	m.mu.Unlock()
 
@@ -3021,6 +3028,7 @@ func (m *Manager) RenamePackage(id, name string) (*Package, error) {
 		return nil, ErrNotFound
 	}
 	pkg.Name = name
+	pkg.AutoName = false
 	cp := *pkg
 	if err := m.store.PutPackage(&cp); err != nil {
 		m.mu.Unlock()
@@ -3045,6 +3053,56 @@ func (m *Manager) discardIfCancelled(h *runHandle, id, relPath string) {
 	if err := m.engine.DiscardPartial(relPath); err != nil {
 		m.log.Warn("queue: remove partial download", "item_id", id, "error", err)
 	}
+}
+
+// settlePackageName fixes the folder of item id's package before the
+// item's download path is computed. An AutoName package takes the release
+// name of resolvedName (the item's own Filename wins if set): the GroupBase
+// of an archive part, else the name without its extension. Whatever
+// happens, AutoName is cleared — the first item to start decides, so a
+// later item never downloads into a different folder than an earlier one.
+// An explicit "save to" path is left alone.
+func (m *Manager) settlePackageName(id, resolvedName string) {
+	m.mu.Lock()
+	it, ok := m.items[id]
+	if !ok {
+		m.mu.Unlock()
+		return
+	}
+	pkg, ok := m.packages[it.PackageID]
+	if !ok || !pkg.AutoName {
+		m.mu.Unlock()
+		return
+	}
+	pkg.AutoName = false
+	name := it.Filename
+	if name == "" {
+		name = resolvedName
+	}
+	if release := releaseName(name); release != "" && pkg.Path == "" {
+		pkg.Name = release
+	}
+	cp := *pkg
+	if err := m.store.PutPackage(&cp); err != nil {
+		m.log.Error("queue: persist package", "package_id", cp.ID, "error", err)
+	}
+	m.mu.Unlock()
+	m.log.Info("queue: package named after its first file", "package_id", cp.ID, "package", cp.Name)
+	m.publish(Event{Type: EventPackageUpdated, Package: &cp})
+}
+
+// releaseName derives a package name from a file name: the release
+// GroupBase for archive parts, else the name without its extension. ""
+// if nothing usable is left.
+func releaseName(filename string) string {
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		return ""
+	}
+	if extract.IsArchive(filename) {
+		return strings.TrimSpace(extract.GroupBase(filename))
+	}
+	return strings.TrimSpace(strings.TrimSuffix(filename, filepath.Ext(filename)))
 }
 
 // relPathLocked is relPathFor for a caller already holding m.mu.

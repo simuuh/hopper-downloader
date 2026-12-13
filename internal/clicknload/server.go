@@ -266,7 +266,8 @@ func (s *Server) addLinks(w http.ResponseWriter, urls, passwords []string, sourc
 	// browser is trusted no matter which web page sent the request — any
 	// site can POST here without a CORS preflight. Starting a download
 	// needs an explicit action in the Web UI.
-	opts := queue.AddOptions{Password: password, StartPaused: true}
+	name, provisional := cnlPackageName(pkgField, source, valid)
+	opts := queue.AddOptions{Password: password, StartPaused: true, ProvisionalName: provisional}
 
 	inputs := make([]queue.LinkInput, len(valid))
 	for i, u := range valid {
@@ -275,7 +276,7 @@ func (s *Server) addLinks(w http.ResponseWriter, urls, passwords []string, sourc
 	// AddLinks groups the links per release, merges further parts of a
 	// release that's already queued into its package and skips duplicates
 	// — a second click on the same Click'n'Load button is harmless.
-	res, err := s.sink.AddLinks(inputs, cnlPackageName(pkgField, source, valid), opts)
+	res, err := s.sink.AddLinks(inputs, name, opts)
 	if err != nil {
 		s.log.Error("clicknload: failed to queue links", "error", err)
 		http.Error(w, "failed to queue links", http.StatusInternalServerError)
@@ -287,17 +288,18 @@ func (s *Server) addLinks(w http.ResponseWriter, urls, passwords []string, sourc
 	fmt.Fprint(w, "success")
 }
 
-// cnlPackageName picks the package name handed to queue.AddLinks. An
-// explicit, non-generic "package" form field (sent by some CnL buttons)
-// wins. For archive parts the name comes from the files themselves —
-// the shared release name if there is exactly one, or "" to let AddLinks
-// name one package per release; a referring site's hostname (e.g.
-// "filecrypt.cc") is never a useful name for a release. Plain
-// (non-archive) links fall back to packageName as before; a single plain
-// link gets no package at all.
-func cnlPackageName(pkgField, source string, urls []string) string {
-	if p := strings.TrimSpace(pkgField); !genericPackageNames[p] {
-		return p
+// cnlPackageName picks the package name handed to queue.AddLinks and
+// whether it is only a placeholder (see queue.AddOptions.ProvisionalName).
+// An explicit "package" form field (sent by some CnL buttons) wins unless
+// it is generic or a link ID (see looksLikeID). For archive parts the name
+// comes from the files themselves — the shared release name if there is
+// exactly one, or "" to let AddLinks name one package per release; a
+// referring site's hostname (e.g. "filecrypt.cc") is never a useful name
+// for a release. Plain (non-archive) links fall back to packageName; a
+// single plain link gets no package at all.
+func cnlPackageName(pkgField, source string, urls []string) (string, bool) {
+	if p := strings.TrimSpace(pkgField); !genericPackageNames[p] && !looksLikeID(p) {
+		return p, false
 	}
 	bases := map[string]string{} // lowercased -> as spelled
 	for _, u := range urls {
@@ -309,13 +311,13 @@ func cnlPackageName(pkgField, source string, urls []string) string {
 	switch {
 	case len(bases) == 1:
 		for _, b := range bases {
-			return b
+			return b, false
 		}
-		return ""
+		return "", false
 	case len(bases) > 1:
-		return ""
+		return "", false
 	case len(urls) == 1:
-		return ""
+		return "", false
 	default:
 		return packageName(source, urls)
 	}
@@ -332,21 +334,50 @@ var genericPackageNames = map[string]bool{
 	"":             true,
 }
 
-// packageName picks a name for a multi-URL Click'n'Load submission.
-// source (the hoster page's own URL, sent as CNL's "source" field) is
-// tried first — its hostname is a meaningful, user-facing name (e.g.
-// "links.example.org") and is kept unchanged if it is one. But CNL doesn't
-// always send a useful source: it can be empty, or (some redirector
-// sites) one of a handful of generic placeholder strings instead of a
-// real hostname — either way, a name derived from the URLs' own
-// filenames beats a folder literally named "Click'n'Load".
-func packageName(source string, urls []string) string {
-	if source != "" {
-		if u, err := url.Parse(source); err == nil && u.Host != "" && !genericPackageNames[u.Host] {
-			return u.Host
+// looksLikeID reports whether name is an opaque identifier rather than a
+// release name: some link sites send a random token such as
+// "Ab12Cd34Ef56Gh78" as the CnL package name, and hoster URLs without a
+// file name end in a hex file ID. Such a name is one run of ASCII letters
+// and digits, at least 12 long, with at least three separate digit runs —
+// release names have separators, and a single year ("Inception2010") is
+// only one run.
+func looksLikeID(name string) bool {
+	if len(name) < 12 {
+		return false
+	}
+	runs, inDigits := 0, false
+	for _, r := range name {
+		switch {
+		case r >= '0' && r <= '9':
+			if !inDigits {
+				runs++
+			}
+			inDigits = true
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			inDigits = false
+		default:
+			return false
 		}
 	}
-	return packageNameFromURLs(urls)
+	return runs >= 3
+}
+
+// packageName picks a name for a multi-URL Click'n'Load submission of
+// plain links and reports whether it is a placeholder. source (the hoster
+// page's own URL, sent as CNL's "source" field) is tried first — its
+// hostname (e.g. "links.example.org") beats a folder literally named
+// "Click'n'Load", but it names the site, not the release, so it is
+// provisional. CNL doesn't always send a useful source: it can be empty,
+// or (some redirector sites) a generic placeholder string; then the name
+// is derived from the URLs' own filenames.
+func packageName(source string, urls []string) (string, bool) {
+	if source != "" {
+		if u, err := url.Parse(source); err == nil && u.Host != "" && !genericPackageNames[u.Host] {
+			return u.Host, true
+		}
+	}
+	name := packageNameFromURLs(urls)
+	return name, genericPackageNames[name] || looksLikeID(name)
 }
 
 // packageNameFromURLs derives a package name from the URLs themselves:
