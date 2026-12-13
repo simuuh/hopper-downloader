@@ -134,6 +134,14 @@ the rest of the queue loads.
   one package per release named after its GroupBase. Non-archive links
   go into one package; a single plain link without a name stays
   package-less.
+- Placeholder names: hoster URLs often carry only a file ID, so the real
+  name is unknown until `Resolve`. A package named by a placeholder (no
+  name → "Links <date>", or `AddOptions.ProvisionalName` from CnL) is
+  `AutoName`. In `run()`, right before the first download path of the
+  package is computed, `settlePackageName` renames it to the release
+  (GroupBase of the resolved file, else the name without extension) and
+  clears the flag — the first item to start decides, so all files share
+  one folder. A manual rename or "save to" path also clears it.
 - `addMu` serializes the decision so two concurrent submissions of the
   same release can't both create a package.
 
