@@ -67,6 +67,11 @@ func runProxyAndWatch(ctx context.Context, cfg *Config, addr string, log *slog.L
 			return
 		}
 		errs[0] = runProxy(ctx, addr, cfg.Target, tlsCertDir, log)
+		if errs[0] != nil {
+			// Logged here because the folder watch keeps running: the error
+			// is only returned once that stops too, possibly weeks later.
+			log.Error("hopperctl: proxy stopped, Click'n'Load is not available", "error", errs[0])
+		}
 	}()
 
 	wg.Add(1)
