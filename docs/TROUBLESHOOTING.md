@@ -43,6 +43,21 @@ hopperd now logs a per-URL reason for anything it skips
 logs for exactly which URL(s) were dropped and why before assuming
 something is broken.
 
+**Empty containers:** when a page submits a container without links,
+hopperd logs `clicknload: submission contained no links`, `hopperctl
+proxy` logs `container contained no links`, and the browser extension
+shows a number on its icon with the details in its popup. Each submission
+is independent, so the other containers are queued normally. If the page
+itself reports the empty container and never submits it, Hopper sees
+nothing: check whether the containers after it still show up as
+`clicknload: queued links` in the log; if not, the page stopped there —
+remove the empty entry and submit the rest again (links already queued
+are skipped as duplicates).
+
+`hopperctl` logs every submission it relays with its source and package:
+`links handed to hopperd` when accepted, a warning with hopperd's status
+and answer when rejected.
+
 If *nothing* arrives at all, work through these in order:
 
 1. **CORS / Mixed Content** — a hoster's Click'n'Load button lives on an
