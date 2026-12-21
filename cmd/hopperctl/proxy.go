@@ -386,7 +386,7 @@ func runProxy(ctx context.Context, addr, target, certDir string, log *slog.Logge
 	go func() {
 		log.Info("hopperctl: proxy listening (HTTP+HTTPS)", "addr", addr, "target", target)
 		log.Info("hopperctl: ACTION REQUIRED on first use",
-			"msg", "open https://127.0.0.1:9666/flash/ in each browser and accept the certificate warning; "+
+			"hint", "open https://127.0.0.1:9666/flash/ in each browser and accept the certificate warning; "+
 				"this is required once per browser profile before Click'n'Load buttons that POST over HTTPS will work (see docs/REMOTE_CLICKNLOAD.md)")
 		err := srv.Serve(dl)
 		if errors.Is(err, http.ErrServerClosed) {
