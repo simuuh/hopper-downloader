@@ -77,7 +77,9 @@ func TestScanOnce_ImportsNewFileAndSkipsSeeded(t *testing.T) {
 	seen := map[string]bool{"already.txt": true}
 	client := target.Client()
 
-	scanOnce(dir, seen, true, target.URL, "tok123", client, discardLogger())
+	if err := scanOnce(dir, seen, true, target.URL, "tok123", client, discardLogger()); err != nil {
+		t.Fatal(err)
+	}
 
 	if gotFilename != "new.dlc" {
 		t.Errorf("target saw filename %q, want new.dlc", gotFilename)
@@ -110,7 +112,9 @@ func TestScanOnce_KeepsFileWhenDeleteAfterFalse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scanOnce(dir, map[string]bool{}, false, target.URL, "tok", target.Client(), discardLogger())
+	if err := scanOnce(dir, map[string]bool{}, false, target.URL, "tok", target.Client(), discardLogger()); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := os.Stat(f); err != nil {
 		t.Errorf("file should still exist when delete_after=false: %v", err)
@@ -129,7 +133,9 @@ func TestScanOnce_ImportFailureDoesNotDeleteFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scanOnce(dir, map[string]bool{}, true, target.URL, "tok", target.Client(), discardLogger())
+	if err := scanOnce(dir, map[string]bool{}, true, target.URL, "tok", target.Client(), discardLogger()); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := os.Stat(f); err != nil {
 		t.Errorf("file should not be deleted on import failure: %v", err)

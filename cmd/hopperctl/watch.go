@@ -74,21 +74,32 @@ func runWatch(ctx context.Context, dir string, deleteAfter bool, apiTarget, toke
 	ticker := time.NewTicker(watchPollInterval)
 	defer ticker.Stop()
 
+	unreadable := false
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			scanOnce(dir, seen, deleteAfter, apiTarget, token, client, log)
+			// Logged on change only: at one scan per second, a missing
+			// directory would otherwise flood the log.
+			err := scanOnce(dir, seen, deleteAfter, apiTarget, token, client, log)
+			switch {
+			case err != nil && !unreadable:
+				log.Warn("hopperctl: cannot read watch directory, retrying", "dir", dir, "error", err)
+			case err == nil && unreadable:
+				log.Info("hopperctl: watch directory is readable again", "dir", dir)
+			}
+			unreadable = err != nil
 		}
 	}
 }
 
-func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, token string, client *http.Client, log *slog.Logger) {
+// scanOnce imports every new candidate file in dir. The returned error is
+// only about reading dir itself; a failed import is logged here.
+func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, token string, client *http.Client, log *slog.Logger) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		log.Warn("hopperctl: failed to read watch directory", "dir", dir, "error", err)
-		return
+		return err
 	}
 	for _, e := range entries {
 		if e.IsDir() || !isImportCandidate(e.Name()) || seen[e.Name()] {
@@ -98,12 +109,12 @@ func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, tok
 		time.Sleep(settleDelay)
 
 		path := filepath.Join(dir, e.Name())
-		count, err := importFile(apiTarget, token, client, path)
+		res, err := importFile(apiTarget, token, client, path)
 		if err != nil {
 			log.Warn("hopperctl: import failed", "file", e.Name(), "error", err)
 			continue
 		}
-		log.Info("hopperctl: imported file", "file", e.Name(), "items", count)
+		log.Info("hopperctl: imported file", "file", e.Name(), "items", len(res.Items), "duplicates", len(res.Duplicates))
 
 		if deleteAfter {
 			if err := os.Remove(path); err != nil {
@@ -111,60 +122,62 @@ func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, tok
 			}
 		}
 	}
+	return nil
 }
 
 type importResult struct {
-	Items []json.RawMessage `json:"items"`
+	Items      []json.RawMessage `json:"items"`
+	Duplicates []string          `json:"duplicates"`
 }
 
 // importFile POSTs path as a multipart "file" field to apiTarget's
 // /api/v1/import, the same endpoint the Web UI's dropzone uses,
 // authenticated with token (from the saved login session).
-func importFile(apiTarget, token string, client *http.Client, path string) (int, error) {
+func importFile(apiTarget, token string, client *http.Client, path string) (*importResult, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	part, err := mw.CreateFormFile("file", filepath.Base(path))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if _, err := part.Write(data); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := mw.Close(); err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(apiTarget, "/")+"/api/v1/import", &buf)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("request to %s failed: %w", apiTarget, err)
+		return nil, fmt.Errorf("request to %s failed: %w", apiTarget, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		return 0, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var result importResult
 	if err := json.Unmarshal(body, &result); err != nil {
-		return 0, fmt.Errorf("decode response: %w", err)
+		return nil, fmt.Errorf("decode response: %w", err)
 	}
-	return len(result.Items), nil
+	return &result, nil
 }
 
 func cmdWatch(args []string) error {
