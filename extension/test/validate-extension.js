@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Validates extension/inject.js's real, observable browser-facing
+// Validates extension/inject.js's (and, for the empty-container notice,
+// service-worker.js's and popup.js's) real, observable browser-facing
 // behavior from plain Node — no browser, no new dependencies (only
 // Node's own built-in `vm`/`fs`/`assert`/`path` modules, plus the
 // fetch/Response/Headers/Event/CustomEvent/URL globals Node 18+ already
@@ -214,6 +215,59 @@ function loadInjectJS() {
   return env;
 }
 
+// loadExtensionScript runs service-worker.js or popup.js against a stubbed
+// chrome API. store is the shared chrome.storage.local content.
+function loadExtensionScript(file, { store, respond }) {
+  const badge = { text: '' };
+  const elements = {};
+  const event = () => ({ addListener() {} });
+  const get = async (defaults) => structuredClone({ ...defaults, ...store });
+  let onConnect;
+  const chrome = {
+    storage: {
+      sync: { get: async (defaults) => ({ ...defaults }) },
+      local: {
+        get,
+        set: async (values) => void Object.assign(store, structuredClone(values)),
+        remove: async (key) => void delete store[key],
+      },
+      onChanged: event(),
+    },
+    runtime: {
+      onInstalled: event(),
+      onConnect: { addListener: (l) => (onConnect = l) },
+      getManifest: () => ({ version: '0' }),
+    },
+    downloads: { onCreated: event() },
+    action: {
+      setBadgeText: async ({ text }) => void (badge.text = text),
+      setBadgeBackgroundColor: async () => {},
+    },
+  };
+  const document = {
+    getElementById: (id) => (elements[id] = elements[id] || { dataset: {}, hidden: true, addEventListener() {} }),
+  };
+  const quiet = { ...console, warn() {} };
+  const context = vm.createContext({
+    chrome, document, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, console: quiet, fetch: respond,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
+
+  // send submits one Click'n'Load body the way content-script.js does.
+  const send = (body) =>
+    new Promise((resolve) => {
+      let onMessage;
+      onConnect({
+        name: 'cnl',
+        sender: { tab: { url: 'https://links.example.org/cart' } },
+        onMessage: { addListener: (l) => (onMessage = l) },
+        postMessage: resolve,
+      });
+      onMessage({ type: 'cnl', path: '/flash/add', body });
+    });
+  return { badge, elements, send };
+}
+
 const results = [];
 
 async function check(name, fn) {
@@ -380,6 +434,45 @@ async function main() {
     // constructor from this file's own Array even when the contents are
     // identical, which deepStrictEqual (correctly) treats as unequal.
     assert.deepStrictEqual(Array.from(options.attributeFilter), ['src'], 'must be scoped to the src attribute only, not every attribute mutation');
+  });
+
+  // ---- empty-container notice (service-worker.js + popup.js) ----
+  await check('empty containers are counted, survive a later success, and clear once the popup shows them', async () => {
+    const store = {};
+    const sw = loadExtensionScript('service-worker.js', {
+      store,
+      respond: async (_url, init) =>
+        new URLSearchParams(init.body).get('urls')
+          ? new Response('success', { status: 200 })
+          : new Response('no urls\n', { status: 400 }),
+    });
+    await Promise.all([sw.send('package=First.Example'), sw.send('package=Second.Example')]);
+    await sw.send('package=Third.Example&urls=https://example.com/file');
+    assert.strictEqual(store.lastCnl.ok, true);
+    assert.strictEqual(store.emptyCnl.count, 2);
+    assert.strictEqual(sw.badge.text, '2');
+
+    const popup = loadExtensionScript('popup.js', { store, respond: async () => new Response('{}', { status: 200 }) });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(popup.elements['empty-cnl'].hidden, false);
+    assert.strictEqual(
+      popup.elements['empty-cnl'].textContent,
+      '2 containers contained no links (just now): First.Example, Second.Example'
+    );
+    assert.strictEqual(store.emptyCnl, undefined, 'the notice is seen once the popup opened');
+  });
+
+  await check('a rejected import is a failure, not an empty container', async () => {
+    const store = {};
+    const sw = loadExtensionScript('service-worker.js', {
+      store,
+      respond: async () => new Response('bad request\n', { status: 400 }),
+    });
+    await sw.send('package=Example');
+    assert.strictEqual(store.lastCnl.ok, false);
+    assert.strictEqual(store.lastCnl.empty, false);
+    assert.strictEqual(store.emptyCnl, undefined);
+    assert.strictEqual(sw.badge.text, '');
   });
 
   const failed = results.filter((r) => !r.ok);

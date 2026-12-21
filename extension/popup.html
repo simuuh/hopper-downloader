@@ -79,6 +79,16 @@
       margin-bottom: 12px;
     }
 
+    #empty-cnl {
+      padding: 8px 10px;
+      border: 1px solid #d8a94d;
+      border-radius: 6px;
+      color: #d8a94d;
+      font-size: 12px;
+      margin-bottom: 8px;
+      overflow-wrap: anywhere;
+    }
+
     .actions {
       display: flex;
       flex-direction: column;
@@ -124,6 +134,8 @@
       <span id="status-dot" class="dot dot-off"></span>
       <span id="status-text">Checking&hellip;</span>
     </div>
+
+    <div id="empty-cnl" role="status" hidden></div>
 
     <div id="last-cnl">No recent imports</div>
 

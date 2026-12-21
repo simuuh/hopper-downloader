@@ -12,16 +12,20 @@ import (
 // hopperd, hopperctl's log output is read directly by an operator's
 // terminal or `journalctl`/Console.app, not shipped to a log aggregator.
 func newLogger(level string) *slog.Logger {
-	var lvl slog.Level
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: parseLogLevel(level)}))
+}
+
+// parseLogLevel maps hopperctl.yaml's log_level to a slog level; anything
+// unknown is info.
+func parseLogLevel(level string) slog.Level {
 	switch strings.ToLower(level) {
 	case "debug":
-		lvl = slog.LevelDebug
+		return slog.LevelDebug
 	case "warn":
-		lvl = slog.LevelWarn
+		return slog.LevelWarn
 	case "error":
-		lvl = slog.LevelError
+		return slog.LevelError
 	default:
-		lvl = slog.LevelInfo
+		return slog.LevelInfo
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 }

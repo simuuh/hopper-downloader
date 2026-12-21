@@ -194,6 +194,42 @@ function cnlTargetPath(msg) {
   return u.pathname + u.search;
 }
 
+// hopperd's 400 body for a submission that carried no links at all
+// (internal/clicknload's emptyBody) — any other error is a failed import.
+const EMPTY_CNL_BODY = 'no urls';
+
+// The page was already told "success" by inject.js, so an empty container
+// is only ever visible here: badge on the toolbar icon, details in the
+// popup, which clears both when opened. Collected in a list rather than
+// read from lastCnl because a page sending several containers in a row
+// overwrites lastCnl with the next one right away.
+const MAX_EMPTY_NAMES = 5;
+let emptyNoticeQueue = Promise.resolve();
+
+function noteEmptyContainer(name) {
+  // Chained: concurrent submissions would otherwise lose each other's
+  // read-modify-write of the stored notice.
+  emptyNoticeQueue = emptyNoticeQueue
+    .then(async () => {
+      const { emptyCnl } = await chrome.storage.local.get({ emptyCnl: null });
+      const count = (emptyCnl ? emptyCnl.count : 0) + 1;
+      const names = emptyCnl ? emptyCnl.names : [];
+      if (name && !names.includes(name) && names.length < MAX_EMPTY_NAMES) {
+        names.push(name);
+      }
+      await chrome.storage.local.set({ emptyCnl: { count, names, timestamp: Date.now() } });
+      await chrome.action.setBadgeBackgroundColor({ color: '#d8a94d' });
+      await chrome.action.setBadgeText({ text: String(count) });
+    })
+    .catch((err) => console.warn('Hopper: could not show empty-container notice:', err));
+  return emptyNoticeQueue;
+}
+
+// containerName is the package name a button sent along, if any.
+function containerName(body) {
+  return (new URLSearchParams(body || '').get('package') || '').trim().slice(0, 100);
+}
+
 // forwardCnl does the actual work: POST the relayed request to hopperd's
 // real CnL listener and record it for the popup. Shared by the "cnl" port
 // handler below — the sole path content-script.js uses (see this file's
@@ -217,6 +253,8 @@ async function forwardCnl(msg, sender) {
       body: msg.body || '',
     });
 
+    const empty = resp.status === 400 && (await resp.text()).trim() === EMPTY_CNL_BODY;
+
     let sourceHost = '';
     try {
       sourceHost = new URL(sender?.tab?.url || '').hostname;
@@ -231,10 +269,14 @@ async function forwardCnl(msg, sender) {
         path,
         linkCount: countLinksFromBody(path, msg.body),
         ok: resp.ok,
+        empty,
       },
     });
 
-    if (!resp.ok) {
+    if (empty) {
+      console.warn('Hopper: container contained no links:', containerName(msg.body) || sourceHost);
+      await noteEmptyContainer(containerName(msg.body) || sourceHost);
+    } else if (!resp.ok) {
       console.warn('Hopper: CnL forward returned non-OK status:', resp.status, path);
     }
     return { ok: resp.ok, status: resp.status };

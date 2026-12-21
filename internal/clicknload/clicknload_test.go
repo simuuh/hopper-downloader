@@ -330,6 +330,55 @@ func TestHandleAddCrypted2_DecryptsAndQueues(t *testing.T) {
 	}
 }
 
+// An empty container must be told apart from a broken submission: the
+// extension and hopperctl key their notice on the "no urls" body.
+func TestEmptySubmission_AnswersNoURLs(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	jk := "function f(){ return '" + hex.EncodeToString(key) + "'; }"
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nulPadded := make([]byte, aes.BlockSize)
+	cipher.NewCBCEncrypter(block, key).CryptBlocks(nulPadded, nulPadded)
+
+	tests := []struct {
+		name, path string
+		form       url.Values
+	}{
+		{"plain, no urls field", "/flash/add", url.Values{}},
+		{"plain, blank lines only", "/flash/add", url.Values{"urls": {"\r\n \r\n"}}},
+		{"crypted field empty", "/flash/addcrypted2", url.Values{"jk": {jk}, "crypted": {""}}},
+		{"crypted field and jk empty", "/flash/addcrypted2", url.Values{}},
+		{"PKCS7-padded empty text", "/flash/addcrypted2", url.Values{"jk": {jk}, "crypted": {encryptCNL2(t, nil, key)}}},
+		{"NUL-padded empty text", "/flash/addcrypted2", url.Values{"jk": {jk}, "crypted": {base64.StdEncoding.EncodeToString(nulPadded)}}},
+		{"blank lines encrypted", "/flash/addcrypted2", url.Values{"jk": {jk}, "crypted": {encryptCNL2(t, []byte("\r\n"), key)}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &fakeSink{}
+			var logs bytes.Buffer
+			s := New(sink, localhostOnlyConfig(), slog.New(slog.NewTextHandler(&logs, nil)))
+			tt.form.Set("package", "Example.Package")
+			req := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader(tt.form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.RemoteAddr = "127.0.0.1:1"
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != emptyBody {
+				t.Errorf("got %d %q, want 400 %q", w.Code, w.Body.String(), emptyBody)
+			}
+			if !strings.Contains(logs.String(), "contained no links") || !strings.Contains(logs.String(), "Example.Package") {
+				t.Errorf("log does not name the empty container: %s", logs.String())
+			}
+			if len(sink.links)+len(sink.pkgURLs) != 0 {
+				t.Error("nothing should be queued")
+			}
+		})
+	}
+}
+
 func TestHandleAddCrypted2_BadKey_Rejected(t *testing.T) {
 	sink := &fakeSink{}
 	s := New(sink, localhostOnlyConfig(), discardLogger())

@@ -60,8 +60,24 @@ async function loadLastCnl() {
   const countLabel =
     lastCnl.linkCount != null ? `${lastCnl.linkCount} link${lastCnl.linkCount === 1 ? '' : 's'}` : 'CnL import';
   const sourceLabel = lastCnl.source ? ` from ${lastCnl.source}` : '';
-  const statusLabel = lastCnl.ok === false ? ' (failed)' : '';
+  const statusLabel = lastCnl.empty ? ' (no links)' : lastCnl.ok === false ? ' (failed)' : '';
   el.textContent = `Last: ${countLabel}${sourceLabel} (${timeAgo(lastCnl.timestamp)})${statusLabel}`;
+}
+
+// Shows the notice service-worker.js collected about containers without
+// links. Opening the popup counts as having seen it.
+async function loadEmptyNotice() {
+  const { emptyCnl } = await chrome.storage.local.get({ emptyCnl: null });
+  if (!emptyCnl) {
+    return;
+  }
+  const el = document.getElementById('empty-cnl');
+  const what = emptyCnl.count === 1 ? '1 container contained' : `${emptyCnl.count} containers contained`;
+  const names = emptyCnl.names.length > 0 ? `: ${emptyCnl.names.join(', ')}` : '';
+  el.textContent = `${what} no links (${timeAgo(emptyCnl.timestamp)})${names}`;
+  el.hidden = false;
+  await chrome.storage.local.remove('emptyCnl');
+  await chrome.action.setBadgeText({ text: '' });
 }
 
 document.getElementById('version').textContent = `v${chrome.runtime.getManifest().version}`;
@@ -79,3 +95,4 @@ document.getElementById('open-options').addEventListener('click', () => {
 
 loadStatus();
 loadLastCnl();
+loadEmptyNotice();

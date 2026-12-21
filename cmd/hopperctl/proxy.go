@@ -11,7 +11,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -32,6 +34,13 @@ const proxyRequestTimeout = 10 * time.Second
 // maxProxyBodyBytes caps request bodies the proxy will read, matching
 // internal/clicknload's own cap — CnL payloads are always small text.
 const maxProxyBodyBytes = 1 << 20 // 1 MiB
+
+// maxLoggedResponse caps how much of a target's error response is logged.
+const maxLoggedResponse = 200
+
+// emptyContainerBody is the body hopperd's Click'n'Load listener answers
+// (with a 400) when a submission carried no links.
+const emptyContainerBody = "no urls"
 
 // proxyServer answers the two CnL probe endpoints locally (a hoster site
 // only needs to see *something* listening on 127.0.0.1:9666) and forwards
@@ -119,12 +128,14 @@ func (p *proxyServer) handleForward(path string) http.HandlerFunc {
 		r.Body = http.MaxBytesReader(w, r.Body, maxProxyBodyBytes)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
+			p.log.Warn("hopperctl: could not read Click'n'Load request", "path", path, "error", err)
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
 
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, joinURL(p.target, path), noopReadCloserFrom(body))
 		if err != nil {
+			p.log.Warn("hopperctl: invalid proxy target", "path", path, "target", p.target, "error", err)
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -140,12 +151,43 @@ func (p *proxyServer) handleForward(path string) http.HandlerFunc {
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		p.log.Info("hopperctl: proxy forwarded request", "path", path, "target", p.target, "status", resp.StatusCode)
+		// hopperd answers with a word or two; the cap only guards against a
+		// target that isn't hopperd.
+		respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxProxyBodyBytes))
+		if err != nil {
+			p.log.Warn("hopperctl: could not read target's response", "path", path, "target", p.target, "error", err)
+		}
+		p.logForward(path, r.Header.Get("Content-Type"), body, resp.StatusCode, respBody)
 		if ct := resp.Header.Get("Content-Type"); ct != "" {
 			w.Header().Set("Content-Type", ct)
 		}
 		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, resp.Body)
+		_, _ = w.Write(respBody)
+	}
+}
+
+// logForward logs what became of a forwarded submission. Only an accepted
+// one is Info: with log_level "warn", a container that delivered nothing
+// or was refused must still show up. source and package identify which one
+// it was when a page sends several in a row.
+func (p *proxyServer) logForward(path, contentType string, body []byte, status int, respBody []byte) {
+	attrs := []any{"path", path, "target", p.target, "status", status}
+	if strings.HasPrefix(strings.ToLower(contentType), "application/x-www-form-urlencoded") {
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			attrs = append(attrs, "source", form.Get("source"), "package", form.Get("package"))
+		}
+	}
+	answer := strings.TrimSpace(string(respBody))
+	switch {
+	case status >= 200 && status < 300:
+		p.log.Info("hopperctl: links handed to hopperd", attrs...)
+	case status == http.StatusBadRequest && answer == emptyContainerBody:
+		p.log.Warn("hopperctl: container contained no links, nothing queued", attrs...)
+	default:
+		if len(answer) > maxLoggedResponse {
+			answer = answer[:maxLoggedResponse]
+		}
+		p.log.Warn("hopperctl: hopperd rejected the links", append(attrs, "response", answer)...)
 	}
 }
 
@@ -338,13 +380,16 @@ func runProxy(ctx context.Context, addr, target, certDir string, log *slog.Logge
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second, // CnL bodies are tiny (1 MiB cap)
 		IdleTimeout:       2 * time.Minute,
+		// TLS handshake failures (certificate not accepted yet) otherwise go
+		// to the standard logger, which a Windows Service discards.
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("hopperctl: proxy listening (HTTP+HTTPS)", "addr", addr, "target", target)
 		log.Info("hopperctl: ACTION REQUIRED on first use",
-			"msg", "open https://127.0.0.1:9666/flash/ in each browser and accept the certificate warning; "+
+			"hint", "open https://127.0.0.1:9666/flash/ in each browser and accept the certificate warning; "+
 				"this is required once per browser profile before Click'n'Load buttons that POST over HTTPS will work (see docs/REMOTE_CLICKNLOAD.md)")
 		err := srv.Serve(dl)
 		if errors.Is(err, http.ErrServerClosed) {
