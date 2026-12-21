@@ -35,8 +35,10 @@ func serviceLogPath() string {
 // newServiceLogger opens (or creates) the service log file in append
 // mode — never truncated, so a service restart (crash, reboot, `sc
 // stop`+`sc start`) doesn't discard prior log history the way a plain
-// os.Create would.
-func newServiceLogger() (*slog.Logger, *os.File, error) {
+// os.Create would. level is read on every write, so the caller can apply
+// the configured log_level once the config is loaded — the logger has to
+// exist before that to report a config that fails to load.
+func newServiceLogger(level slog.Leveler) (*slog.Logger, *os.File, error) {
 	path := serviceLogPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, fmt.Errorf("create %s: %w", filepath.Dir(path), err)
@@ -45,7 +47,7 @@ func newServiceLogger() (*slog.Logger, *os.File, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	return slog.New(slog.NewTextHandler(f, nil)), f, nil
+	return slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: level})), f, nil
 }
 
 // isWindowsService reports whether this process was launched by the
@@ -76,7 +78,8 @@ type hopperServiceHandler struct{}
 func (hopperServiceHandler) Execute(_ []string, r <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
 	changes <- svc.Status{State: svc.StartPending}
 
-	log, logFile, err := newServiceLogger()
+	var level slog.LevelVar // info until the config is loaded
+	log, logFile, err := newServiceLogger(&level)
 	if err != nil {
 		// No log file to write this failure to — nothing more we can
 		// do but report it as a service-specific exit code.
@@ -92,6 +95,7 @@ func (hopperServiceHandler) Execute(_ []string, r <-chan svc.ChangeRequest, chan
 		log.Error("hopperctl: service failed to load config", "error", err)
 		return true, 1
 	}
+	level.Set(parseLogLevel(cfg.LogLevel))
 
 	runErr := make(chan error, 1)
 	go func() {

@@ -380,6 +380,9 @@ func runProxy(ctx context.Context, addr, target, certDir string, log *slog.Logge
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second, // CnL bodies are tiny (1 MiB cap)
 		IdleTimeout:       2 * time.Minute,
+		// TLS handshake failures (certificate not accepted yet) otherwise go
+		// to the standard logger, which a Windows Service discards.
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
 	errCh := make(chan error, 1)
