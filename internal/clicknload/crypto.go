@@ -6,9 +6,15 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 )
+
+// errEmptyPayload means a submission decrypted fine but held no links —
+// what a link protector sends for a container whose links are all gone,
+// as opposed to a payload that is broken.
+var errEmptyPayload = errors.New("clicknload: empty plaintext")
 
 // jkKeyPattern extracts the hex AES key from a CNL2 "jk" payload, e.g.
 //
@@ -72,7 +78,7 @@ func stripPadding(data []byte) ([]byte, error) {
 	}
 	data = bytes.TrimRight(data, "\x00")
 	if len(data) == 0 {
-		return nil, fmt.Errorf("clicknload: empty plaintext")
+		return nil, errEmptyPayload
 	}
 	return data, nil
 }

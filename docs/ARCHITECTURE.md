@@ -388,6 +388,10 @@ extraction gets `409` instead of a second `unrar` on the same files.
 
 - Senders pad the plaintext with NUL bytes (JDownloader decrypts with
   `NoPadding`); PKCS7 is also accepted.
+- A submission without links (an empty container) is answered with 400
+  and the exact body `no urls`; every other rejection has a different
+  body. The browser extension (badge and popup notice) and `hopperctl
+  proxy` (log) match on that text.
 - Every response carries permissive CORS headers and `OPTIONS` is
   answered before the trust check — button scripts on HTTPS pages call
   the listener cross-origin; whether a request may *queue* anything is

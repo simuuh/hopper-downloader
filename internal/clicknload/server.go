@@ -31,6 +31,11 @@ import (
 // always small text.
 const maxBodyBytes = 1 << 20 // 1 MiB
 
+// emptyBody is the 400 response body for a submission without any links.
+// The browser extension and hopperctl's proxy match on this exact text to
+// tell an empty container apart from a failed import.
+const emptyBody = "no urls"
+
 // Sink is the subset of *queue.Manager the Click'n'Load listener needs.
 // Depending on the interface (not *queue.Manager) keeps this package unit
 // testable without a real queue/downloader/database stack.
@@ -202,6 +207,14 @@ func (s *Server) handleAddCrypted2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source := r.FormValue("source")
+	pkgField := r.FormValue("package")
+
+	// Checked before the key: with nothing to decrypt, a missing or odd jk
+	// doesn't matter.
+	if strings.TrimSpace(r.FormValue("crypted")) == "" {
+		s.rejectEmpty(w, source, pkgField)
+		return
+	}
 
 	hexKey, err := extractHexKey(r.FormValue("jk"))
 	if err != nil {
@@ -210,6 +223,10 @@ func (s *Server) handleAddCrypted2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plaintext, err := decryptCNL2(r.FormValue("crypted"), hexKey)
+	if errors.Is(err, errEmptyPayload) {
+		s.rejectEmpty(w, source, pkgField)
+		return
+	}
 	if err != nil {
 		s.log.Warn(fmt.Sprintf("clicknload: AES decrypt failed, dropping request from %s", source), "error", err)
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -218,7 +235,13 @@ func (s *Server) handleAddCrypted2(w http.ResponseWriter, r *http.Request) {
 
 	urls := splitList(string(plaintext))
 	passwords := splitList(r.FormValue("passwords"))
-	s.addLinks(w, urls, passwords, source, r.FormValue("package"))
+	s.addLinks(w, urls, passwords, source, pkgField)
+}
+
+// rejectEmpty logs and answers a submission that carried no links.
+func (s *Server) rejectEmpty(w http.ResponseWriter, source, pkgField string) {
+	s.log.Warn("clicknload: submission contained no links (empty container?)", "source", source, "package", pkgField)
+	http.Error(w, emptyBody, http.StatusBadRequest)
 }
 
 // validLinkURL reports whether raw is a well-formed http(s) URL —
@@ -239,7 +262,7 @@ func validLinkURL(raw string) error {
 
 func (s *Server) addLinks(w http.ResponseWriter, urls, passwords []string, source, pkgField string) {
 	if len(urls) == 0 {
-		http.Error(w, "no urls", http.StatusBadRequest)
+		s.rejectEmpty(w, source, pkgField)
 		return
 	}
 
