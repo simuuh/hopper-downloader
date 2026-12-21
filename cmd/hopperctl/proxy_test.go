@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"io"
@@ -85,6 +86,45 @@ func TestProxyServer_ForwardsToTarget(t *testing.T) {
 	}
 	if gotContentType != "application/x-www-form-urlencoded" {
 		t.Errorf("target saw Content-Type %q", gotContentType)
+	}
+}
+
+func TestProxyServer_LogsOutcome(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   int
+		response string
+		want     []string
+	}{
+		{"accepted", http.StatusOK, "success", []string{"level=INFO", "links handed to hopperd"}},
+		{"empty container", http.StatusBadRequest, "no urls\n", []string{"level=WARN", "contained no links"}},
+		{"rejected", http.StatusForbidden, "forbidden\n", []string{"level=WARN", "rejected the links", "status=403", "response=forbidden"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.response)
+			}))
+			defer target.Close()
+
+			var logs bytes.Buffer
+			p := newProxyServer(target.URL, slog.New(slog.NewTextHandler(&logs, nil)))
+			form := url.Values{"source": {"links.example.org"}, "package": {"Example.Package"}}
+			req := httptest.NewRequest(http.MethodPost, "/flash/add", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			p.handler().ServeHTTP(w, req)
+
+			if w.Code != tt.status || w.Body.String() != tt.response {
+				t.Errorf("got %d %q, want the target's own %d %q", w.Code, w.Body.String(), tt.status, tt.response)
+			}
+			for _, want := range append(tt.want, "source=links.example.org", "package=Example.Package") {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log misses %q: %s", want, logs.String())
+				}
+			}
+		})
 	}
 }
 
