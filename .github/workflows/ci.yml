@@ -130,6 +130,27 @@ jobs:
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
 
+  # Reports known vulnerabilities in the dependencies and in Go itself,
+  # as far as the code reaches them. A job of its own: a vulnerability
+  # published today fails it without anything in the PR being wrong, so it
+  # isn't meant to be a required check. The fix is usually a newer
+  # toolchain in go.mod (and the golang digest in docker/Dockerfile).
+  vulncheck:
+    name: Known vulnerabilities (govulncheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Placeholder web/dist for go:embed
+        run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   docker:
     name: Docker image builds
     # Only where it can catch something the go/web jobs can't: on PRs that

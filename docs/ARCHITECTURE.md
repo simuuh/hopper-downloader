@@ -28,7 +28,7 @@ for writing a hoster plugin see [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md).
 | `hopperctl` | client PC (optional) | CLI client, local Click'n'Load relay, `.dlc` folder watcher, OS service |
 | `extension/` | browser (optional) | Alternative to `hopperctl` for the remote setup: intercepts Click'n'Load and `.dlc` downloads |
 
-Go 1.26+ (`toolchain go1.26.9` — a supported release; golangci-lint and
+Go 1.26+ (`toolchain go1.26.12` — a supported release; golangci-lint and
 govulncheck must be able to load it), no CGO. All state lives in one
 bbolt file (`database.path`), stamped with its layout version
 (`internal/dbschema`): hopperd refuses a database a newer release wrote

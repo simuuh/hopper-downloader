@@ -22,6 +22,12 @@ listed under **Upgrade notes**.
 - Browser extension 1.4.0 requires Firefox 140 or later. Firefox now shows at
   installation which data the extension passes on to your Hopper server.
 
+### Security
+
+- Built with Go 1.26.12, which fixes seven vulnerabilities in Go's standard
+  library that Hopper's code can reach. CI now checks for known
+  vulnerabilities.
+
 ### Fixed
 
 - An internal error while extracting an archive fails that archive instead
