@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { finishedLast, groupCount } from '../src/lib/order.ts'
+import { isFirstArchivePart } from '../src/lib/archive.ts'
+import { finishedLast, groupCount, sortQueue } from '../src/lib/order.ts'
 import type { QueueItem } from '../src/lib/types.ts'
 
 function item(id: string, pkg: string, state: QueueItem['state']): QueueItem {
@@ -45,4 +46,25 @@ test('groupCount: counts packages, package-less items each on their own', () => 
   ]
   assert.equal(groupCount(items), 4)
   assert.equal(groupCount([]), 0)
+})
+
+test('sortQueue: parts of a RAR or split 7z set run in numeric order', () => {
+  const part = (filename: string, position: number) =>
+    ({ id: filename, package_id: 'A', state: 'queued', priority: 'normal', filename, position }) as QueueItem
+  for (const names of [
+    ['example.part2.rar', 'example.part10.rar'],
+    ['example.7z.002', 'example.7z.010'],
+  ]) {
+    const items = [part(names[1], 0), part(names[0], 1)]
+    assert.deepEqual(sortQueue(items).map((i) => i.id), names)
+  }
+})
+
+test('isFirstArchivePart: the file extraction starts from', () => {
+  for (const name of ['example.7z', 'example.7z.001', 'example.part01.rar', 'example.rar', 'example.zip']) {
+    assert.equal(isFirstArchivePart(name), true, name)
+  }
+  for (const name of ['example.7z.002', 'example.part2.rar', 'example.001', 'example.txt']) {
+    assert.equal(isFirstArchivePart(name), false, name)
+  }
 })

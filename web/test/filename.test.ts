@@ -6,6 +6,7 @@ import { splitName } from '../src/lib/filename.ts'
 // ellipsis: head + tail is always the full name.
 const cases: [string, string, string][] = [
   ['Example.Release.2026.2160p.part3.rar', 'Example.Release.2026.2160p', '.part3.rar'],
+  ['Example.Release.2026.2160p.7z.003', 'Example.Release.2026.2160p', '.7z.003'],
   ['Example.Release.2026.2160p.part12.rar', 'Example.Release.2026.2160p', '.part12.rar'],
   ['Example.Release.2026.r07', 'Example.Release.2026', '.r07'],
   ['Example.Show.S01.Complete.tar.gz', 'Example.Show.S01.Complete', '.tar.gz'],

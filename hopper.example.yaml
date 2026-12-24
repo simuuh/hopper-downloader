@@ -114,14 +114,16 @@ dlc:
   jd_api_url: http://service.jdownloader.org/dlcrypt/service.php
 
 extract:
-  # Disabled by default: shells out to an external unrar binary for .rar
-  # archives, which isn't installed everywhere and isn't something Hopper
-  # should do to your downloads without opt-in.
+  # Disabled by default: shells out to external binaries for .rar and
+  # .7z archives, which aren't installed everywhere, and Hopper shouldn't
+  # do that to your downloads without opt-in.
   enabled: false
   # Delete the archive (all parts, for a multi-part RAR) once extraction
   # succeeds. Never applies on a failed extraction.
   delete_after: true
   unrar_path: unrar
+  # 7-Zip binary for .7z archives; empty looks for 7zz, 7z and 7za in PATH.
+  sevenzip_path: ""
   # Tried, in order, after the package's own password (e.g. from a DLC or
   # Click'n'Load). Hopper ships no built-in password list.
   passwords: []

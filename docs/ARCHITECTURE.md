@@ -44,7 +44,7 @@ cmd/hopperctl      client CLI, CnL proxy, folder watch, service install
 api/               REST /api/v1, JWT auth, WebSocket /ws, OpenAPI spec
 internal/queue     packages/items, dispatcher, grouping (AddLinks), extraction trigger
 internal/downloader chunked resumable HTTP engine, bandwidth limits
-internal/extract   zip/tar via stdlib, rar via external unrar
+internal/extract   zip/tar via stdlib, rar and 7z via external unrar and 7-Zip
 internal/clicknload Click'n'Load 1/2 listener
 internal/dlc       DLC container decryption
 internal/account   encrypted hoster credentials, validation cache
@@ -320,13 +320,21 @@ to the plain premium page and respects `accounts.referral_links`.
 
 `internal/extract` extracts one archive and knows nothing about
 packages: zip/tar.gz/tar.bz2 with the standard library, RAR (incl.
-multi-part) via an external `unrar` (the Docker image ships it).
+multi-part) via an external `unrar` and 7z (incl. `.7z.001` volumes) via
+7-Zip (the Docker image ships both).
 Passwords are tried as: none → package password → user list from the
 settings (no built-in list). zip and tar extraction stop when their
 context ends (extraction timeout, shutdown), after 100 000 entries, or
 when the output exceeds 100 times the archive's size (at least 1 GiB) —
 a decompression bomb, not a download; a file left unfinished is
-removed.
+removed. For 7z the same limits are checked against 7-Zip's listing
+before anything is written. 7-Zip then extracts into a hidden
+`.<name>.extracting` folder next to the archive, and the files move out
+once it succeeded: with a wrong password it writes whole files of garbage
+before the checksum fails. An archive containing links is refused, and
+the archive type is passed explicitly so that a file named `.7z` can't
+reach 7-Zip's other parsers. Checked against 7-Zip 26.02 (the image's),
+23.01 and p7zip 16.02.
 
 `queue.Manager.maybeExtract` decides *when*: on every completion it
 checks whether all items of the item's archive group in the same
@@ -357,7 +365,7 @@ as `extract_progress` (percent), published at most once a second and not
 persisted: zip counts written bytes against the declared sizes, tar the
 compressed bytes read, RAR takes the percentage unrar redraws after
 backspaces (unrar 6.21 prints it to a pipe too, across the whole volume
-set). An archive being extracted can't be removed from the
+set; 7-Zip likewise with `-bsp1`). An archive being extracted can't be removed from the
 queue (`Cancel` returns `ErrExtractInProgress`): unrar would keep running
 and its result, and the delete-after cleanup, would be lost. One that is
 still queued can be removed; right before extracting, `beginExtraction`
@@ -545,7 +553,7 @@ Firefox install requires Mozilla's signature — see
 
 ## Deployment
 
-- Image: `debian:12-slim` (needs `unrar` from non-free), multi-arch
+- Image: `debian:12-slim` (needs `unrar` from non-free, and `7zip`), multi-arch
   (amd64 + arm64 built natively), `ghcr.io/simuuh/hopper-downloader`.
 - Zero-config start: without `hopper.yaml`, defaults plus `HOPPER_*`
   variables apply. Unset JWT secret, encryption key and admin password

@@ -7,13 +7,14 @@ import type { Priority, QueueItem } from './types'
 const PRIO: Record<Priority, number> = { low: 0, normal: 1, high: 2 }
 
 const partNN = /^(.+)\.part(\d+)\.rar$/i
+const splitSevenZip = /^(.+)\.7z\.(\d{3,})$/i
 const rNN = /^(.+)\.r(\d+)$/i
 const plainRar = /^(.+)\.rar$/i
 
 // partOf returns an item's archive set (lowercased base name) and part
 // number, like extract.GroupBase/PartNumber.
 function partOf(filename: string): { set: string; n: number } | null {
-  let m = partNN.exec(filename)
+  let m = partNN.exec(filename) ?? splitSevenZip.exec(filename)
   if (m) return { set: m[1].toLowerCase(), n: Number(m[2]) }
   m = rNN.exec(filename)
   if (m) return { set: m[1].toLowerCase(), n: Number(m[2]) + 2 }

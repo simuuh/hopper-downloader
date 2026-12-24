@@ -38,7 +38,7 @@ DLC like JDownloader, but is built to run headless from the start:
   duplicates and mirrors are skipped
 - Parallel, chunked, resumable downloads with automatic retries and
   live-adjustable bandwidth limits
-- Auto-extract (RAR incl. multi-part and password lists, ZIP, tar)
+- Auto-extract (RAR and 7z incl. multi-part and password lists, ZIP, tar)
 - Several debrid services with a priority order — if the first can't
   serve a link, the next one takes it
 - Several accounts per hoster with automatic rotation when one runs out

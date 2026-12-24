@@ -9,6 +9,9 @@ listed under **Upgrade notes**.
 
 ### Added
 
+- 7z archives are extracted, including split ones (`.7z.001`), encrypted
+  ones and the password list. The Docker image includes 7-Zip; other
+  installs need `7zz`, `7z` or `7za` (or `extract.sevenzip_path`).
 - [Live tests](docs/LIVE_TESTS.md) that check the debrid plugins against the
   real services with your own account.
 - [Privacy policy](docs/EXTENSION_PRIVACY.md) for the browser extension.

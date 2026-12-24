@@ -94,10 +94,10 @@ type DownloadsConfig struct {
 }
 
 // ExtractConfig controls automatic post-download archive extraction
-// (internal/extract). Disabled by default: it shells out to an external
-// unrar binary for .rar archives, which isn't present in every
-// environment and isn't something Hopper should do to a user's
-// downloads without opt-in.
+// (internal/extract). Disabled by default: it shells out to external
+// binaries for .rar and .7z archives, which aren't present in every
+// environment, and Hopper shouldn't do that to a user's downloads without
+// opt-in.
 type ExtractConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// DeleteAfter removes the archive (all parts, for multi-part RAR)
@@ -107,6 +107,9 @@ type ExtractConfig struct {
 	// .tar.{gz,bz2} are handled with the standard library and don't need
 	// it. Only resolved/required when Enabled and a .rar is encountered.
 	UnrarPath string `yaml:"unrar_path"`
+	// SevenZipPath is the 7-Zip binary to invoke for .7z archives; empty
+	// (the default) looks for 7zz, 7z and 7za in PATH.
+	SevenZipPath string `yaml:"sevenzip_path"`
 	// Passwords are tried, in order, after the package's own password (if
 	// any). Hopper ships no built-in password list.
 	Passwords []string `yaml:"passwords"`

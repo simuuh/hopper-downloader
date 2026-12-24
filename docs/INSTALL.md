@@ -94,8 +94,9 @@ Without a `hopper.yaml`, hopperd uses its defaults (downloads in
 to `hopper.yaml` and pass `-config hopper.yaml`. Explicitly configured
 secrets (`HOPPER_JWT_SECRET`, `HOPPER_ADMIN_PASSWORD_HASH` from
 `hopperctl hash-password`, `HOPPER_ENCRYPTION_KEY`) always take
-precedence over generated ones. Auto-extraction of RAR archives needs an
-`unrar` binary (the Docker image includes it).
+precedence over generated ones. Auto-extraction needs an `unrar`
+binary for RAR and 7-Zip (`7zz`, `7z` or `7za`) for 7z archives (the
+Docker image includes both).
 
 ## Configuration
 

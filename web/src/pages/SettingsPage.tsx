@@ -259,7 +259,7 @@ export function SettingsPage({
             checked={settings.extract_enabled}
             onChange={(e) => update('extract_enabled', e.target.checked)}
           />
-          Extract archives (.rar incl. multi-part, .zip, .tar.gz, .tar.bz2) after download
+          Extract archives (.rar and .7z incl. multi-part, .zip, .tar.gz, .tar.bz2) after download
         </label>
         <label className="settings-checkbox">
           <input

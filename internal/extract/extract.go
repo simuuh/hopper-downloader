@@ -4,7 +4,7 @@
 // external unrar binary (there is no maintained pure-Go RAR decoder;
 // unrar's license permits redistribution of the binary but not of
 // decompilation/reimplementation, which is why this isn't stdlib-only
-// like the other two formats).
+// like the other two formats), .7z likewise through an external 7-Zip.
 package extract
 
 import (
@@ -27,22 +27,23 @@ import (
 )
 
 // ErrAllPasswordsFailed is returned when every candidate password (see
-// Extractor.candidatePasswords) failed to open an encrypted RAR archive.
+// Extractor.candidatePasswords) failed to open an encrypted RAR or 7z
+// archive.
 var ErrAllPasswordsFailed = errors.New("extract: no candidate password opened the archive")
 
 // ErrUnsupportedFormat is returned by Extract for a filename Detect
 // doesn't recognize.
 var ErrUnsupportedFormat = errors.New("extract: unsupported archive format")
 
-// ErrTooLarge is returned when a zip or tar archive expands beyond its
+// ErrTooLarge is returned when a zip, tar or 7z archive expands beyond its
 // size budget (see Extractor), the shape of a decompression bomb.
 var ErrTooLarge = errors.New("extract: archive expands beyond the size limit")
 
-// ErrTooManyEntries is returned when a zip or tar archive holds more
+// ErrTooManyEntries is returned when a zip, tar or 7z archive holds more
 // entries than the limit (see Extractor).
 var ErrTooManyEntries = errors.New("extract: archive has too many entries")
 
-// Limits for zip and tar extraction. RAR goes through unrar, which is
+// Limits for zip, tar and 7z extraction. RAR goes through unrar, which is
 // left to its own handling.
 const (
 	// defaultMaxRatio caps what an archive may expand to, as a multiple of
@@ -82,8 +83,11 @@ type Extractor struct {
 	// UnrarPath is the unrar binary to invoke for .rar archives; "" is
 	// treated as "unrar" (resolved via PATH).
 	UnrarPath string
+	// SevenZipPath is the 7-Zip binary for .7z archives; "" looks for
+	// 7zz, 7z and 7za in PATH.
+	SevenZipPath string
 
-	// minBudget and maxEntries override the zip/tar limits (0 = default);
+	// minBudget and maxEntries override the limits (0 = default);
 	// tests use them to stay small.
 	minBudget  int64
 	maxEntries int
@@ -91,8 +95,8 @@ type Extractor struct {
 
 // Extract extracts the archive at srcPath into destDir (created if it
 // doesn't exist). srcPath's filename (via Detect) selects zip/tar.gz/
-// tar.bz2/rar handling; for a multi-part RAR set, srcPath must be the
-// first part (IsFirstPart) — unrar locates the remaining parts itself,
+// tar.bz2/rar/7z handling; for a multi-part RAR or 7z set, srcPath must be
+// the first part (IsFirstPart) — the tool locates the remaining parts itself,
 // as long as they're in the same directory as srcPath.
 //
 // pkgPassword, if non-empty, is tried first (see candidatePasswords),
@@ -105,7 +109,7 @@ type Extractor struct {
 // progress, if non-nil, receives the extraction's progress (see
 // Progress). For zip it is the bytes written against the entries'
 // declared sizes, for tar the compressed bytes read against the
-// archive's size, for RAR the percentage unrar prints itself; an unrar
+// archive's size, for RAR and 7z the percentage the tool prints itself; one
 // that prints none leaves progress uncalled.
 //
 // userPasswords is a parameter rather than an Extractor field
@@ -132,6 +136,8 @@ func (e *Extractor) Extract(ctx context.Context, srcPath, destDir, pkgPassword s
 		}
 	case KindRAR:
 		return e.extractRAR(ctx, srcPath, destDir, candidatePasswords(pkgPassword, userPasswords), progress)
+	case Kind7z:
+		return e.extract7z(ctx, srcPath, destDir, candidatePasswords(pkgPassword, userPasswords), progress)
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedFormat, filepath.Base(srcPath))
 	}
@@ -218,18 +224,23 @@ func (e *Extractor) limitsFor(ctx context.Context, srcPath string) (*limits, err
 	if err != nil {
 		return nil, fmt.Errorf("extract: stat %q: %w", srcPath, err)
 	}
-	budget := e.minBudget
-	if budget <= 0 {
-		budget = defaultMinBudget
-	}
-	if byRatio := info.Size() * defaultMaxRatio; byRatio > budget {
-		budget = byRatio
-	}
-	maxEntries := e.maxEntries
-	if maxEntries <= 0 {
-		maxEntries = defaultMaxEntries
-	}
+	budget, maxEntries := e.budget(info.Size())
 	return &limits{ctx: ctx, left: budget, maxEntries: maxEntries}, nil
+}
+
+// budget returns how many bytes and entries an archive of the given size
+// may extract to.
+func (e *Extractor) budget(archiveSize int64) (size int64, entries int) {
+	size = e.minBudget
+	if size <= 0 {
+		size = defaultMinBudget
+	}
+	size = max(size, archiveSize*defaultMaxRatio)
+	entries = e.maxEntries
+	if entries <= 0 {
+		entries = defaultMaxEntries
+	}
+	return size, entries
 }
 
 // entry accounts for the next archive entry and reports whether

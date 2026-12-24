@@ -218,7 +218,7 @@ func run() error {
 	// than its value: by the time anything actually calls these methods
 	// (an item completing, well after this function's setup section
 	// finishes), settingsMgr is assigned. See settingsExtractAdapter.
-	extractor := &extract.Extractor{UnrarPath: cfg.Extract.UnrarPath}
+	extractor := &extract.Extractor{UnrarPath: cfg.Extract.UnrarPath, SevenZipPath: cfg.Extract.SevenZipPath}
 	extractSettingsAdapter := settingsExtractAdapter{get: func() settings.Settings {
 		if settingsMgr == nil {
 			return settings.Settings{}
