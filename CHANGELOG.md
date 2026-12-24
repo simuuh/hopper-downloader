@@ -14,6 +14,8 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- Browser extension: Click'n'Load works when the Web UI address starts with
+  `https://`.
 - Debrid-Link and Premiumize no longer reuse a direct link fetched with
   another account after you switch accounts.
 

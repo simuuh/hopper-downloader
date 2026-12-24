@@ -53,12 +53,15 @@ const API_PORT = 9667;
 const REDIRECT_RULE_IDS = [1, 2];
 
 // One "Target URL" field drives both derived endpoints regardless of
-// which port the user actually typed — see options.html's note. Only
-// the host survives; the port is always overridden per purpose.
+// which port the user actually typed — see options.html's note. The host
+// is kept and the port is overridden per purpose. The scheme is kept for
+// the API only: hopperd serves TLS there, but its Click'n'Load listener
+// speaks plain HTTP whatever the API uses.
 function deriveTarget(targetUrl, port) {
   try {
     const u = new URL(targetUrl);
-    return `${u.protocol}//${u.hostname}:${port}`;
+    const protocol = port === CNL_PORT ? 'http:' : u.protocol;
+    return `${protocol}//${u.hostname}:${port}`;
   } catch {
     return null;
   }

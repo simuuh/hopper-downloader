@@ -217,7 +217,7 @@ function loadInjectJS() {
 
 // loadExtensionScript runs service-worker.js or popup.js against a stubbed
 // chrome API. store is the shared chrome.storage.local content.
-function loadExtensionScript(file, { store, respond }) {
+function loadExtensionScript(file, { store, respond, sync = {} }) {
   const badge = { text: '' };
   const elements = {};
   const event = () => ({ addListener() {} });
@@ -225,7 +225,7 @@ function loadExtensionScript(file, { store, respond }) {
   let onConnect;
   const chrome = {
     storage: {
-      sync: { get: async (defaults) => ({ ...defaults }) },
+      sync: { get: async (defaults) => ({ ...defaults, ...sync }) },
       local: {
         get,
         set: async (values) => void Object.assign(store, structuredClone(values)),
@@ -473,6 +473,20 @@ async function main() {
     assert.strictEqual(store.lastCnl.empty, false);
     assert.strictEqual(store.emptyCnl, undefined);
     assert.strictEqual(sw.badge.text, '');
+  });
+
+  await check("Click'n'Load goes to hopperd's plain-HTTP port even when the Web UI uses https", async () => {
+    const urls = [];
+    const sw = loadExtensionScript('service-worker.js', {
+      store: {},
+      sync: { targetUrl: 'https://nas.example:8443' },
+      respond: async (url) => {
+        urls.push(url);
+        return new Response('success', { status: 200 });
+      },
+    });
+    await sw.send('urls=https://example.com/file');
+    assert.deepStrictEqual(urls, ['http://nas.example:9666/flash/add']);
   });
 
   const failed = results.filter((r) => !r.ok);
