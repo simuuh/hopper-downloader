@@ -25,6 +25,8 @@ listed under **Upgrade notes**.
 
 - An internal error while extracting an archive fails that archive instead
   of stopping Hopper.
+- The Docker container no longer shows as unhealthy when Hopper serves HTTPS
+  itself (`server.tls_cert_file`).
 - Browser extension: Click'n'Load works when the Web UI address starts with
   `https://`.
 - Debrid-Link and Premiumize no longer reuse a direct link fetched with
