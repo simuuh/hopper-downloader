@@ -74,7 +74,7 @@ isn't writable for `PUID:PGID`, the log says so.
 on amd64 and arm64.
 
 **Building the image yourself** (development, unreleased changes):
-`git clone https://github.com/simuuh/hopper-downloader && cd hopper/docker &&
+`git clone https://github.com/simuuh/hopper-downloader && cd hopper-downloader/docker &&
 docker compose up --build -d` — same `.env` settings, in `docker/.env`.
 
 ## From source
