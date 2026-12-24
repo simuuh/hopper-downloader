@@ -287,8 +287,8 @@ left, `ErrUnsupportedHost` is a transient failure (automatic retry).
 **Multi-hosters (`plugins/internal/multihost`).** Real-Debrid predates
 it; AllDebrid, Debrid-Link and Premiumize share a host-list cache (1 h,
 stale list kept on a failed refresh, cleared on an invalid key), a
-rate-limited client with 429 retries and a 10-minute per-link result
-cache. Debrid-Link and Premiumize have no separate "check" endpoint, so
+rate-limited client with 429 retries and a 10-minute result cache per
+account and link. Debrid-Link and Premiumize have no separate "check" endpoint, so
 `Resolve` already generates the link and `FetchDownloadURL` reuses it.
 AllDebrid's "delayed" links are polled every 5 s for up to 2 min.
 

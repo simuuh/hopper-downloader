@@ -94,12 +94,15 @@ func TestClientDo_Retries429(t *testing.T) {
 
 func TestResultCache(t *testing.T) {
 	c := &ResultCache[string]{TTL: 50 * time.Millisecond}
-	c.Put("k", "v")
-	if v, ok := c.Get("k"); !ok || v != "v" {
+	c.Put("token", "link", "v")
+	if v, ok := c.Get("token", "link"); !ok || v != "v" {
 		t.Fatalf("Get = %q %v", v, ok)
 	}
+	if _, ok := c.Get("other", "link"); ok {
+		t.Error("another account got the cached entry")
+	}
 	time.Sleep(60 * time.Millisecond)
-	if _, ok := c.Get("k"); ok {
+	if _, ok := c.Get("token", "link"); ok {
 		t.Error("expired entry still returned")
 	}
 }

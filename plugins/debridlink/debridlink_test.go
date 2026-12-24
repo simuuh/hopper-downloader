@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -186,6 +187,25 @@ func TestValidateAccount_FreeAndLifetime(t *testing.T) {
 		info, err := p.ValidateAccount(context.Background(), &plugins.Account{Password: testKey})
 		if err != nil || !info.Valid || info.ExpiresAt != nil || info.Label != label {
 			t.Errorf("%s: %+v, %v", label, info, err)
+		}
+	}
+}
+
+func TestFetch_OtherAccountDoesNotGetCachedLink(t *testing.T) {
+	bodies := map[string]string{ // by API key
+		"first":  `{"success":true,"value":{"name":"example.part1.rar","downloadUrl":"https://dl.debrid.example/first"}}`,
+		"second": `{"success":true,"value":{"name":"example.part1.rar","downloadUrl":"https://dl.debrid.example/second"}}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(bodies[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]))
+	}))
+	t.Cleanup(srv.Close)
+	p := New(fakeTokens{}, nil)
+	p.baseURL = srv.URL
+	for _, key := range []string{"first", "second", "first"} {
+		got, err := p.FetchDownloadURL(context.Background(), "https://host.example/file/abc", &plugins.Account{Password: key})
+		if err != nil || got != "https://dl.debrid.example/"+key {
+			t.Errorf("account %q got %q, %v", key, got, err)
 		}
 	}
 }

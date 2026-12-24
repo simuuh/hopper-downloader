@@ -182,7 +182,7 @@ func (p *Plugin) add(ctx context.Context, rawURL string, acc *plugins.Account) (
 	if token == "" {
 		return link{}, plugins.ErrAccountRequired
 	}
-	if l, ok := p.links.Get(rawURL); ok {
+	if l, ok := p.links.Get(token, rawURL); ok {
 		return l, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -206,7 +206,7 @@ func (p *Plugin) add(ctx context.Context, rawURL string, acc *plugins.Account) (
 		return link{}, fmt.Errorf("%s: decode downloader/add: %w", pluginName, err)
 	}
 	if !l.IsProcessing && l.DownloadURL != "" {
-		p.links.Put(rawURL, l)
+		p.links.Put(token, rawURL, l)
 	}
 	return l, nil
 }

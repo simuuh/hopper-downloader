@@ -7,6 +7,11 @@ listed under **Upgrade notes**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Debrid-Link and Premiumize no longer reuse a direct link fetched with
+  another account after you switch accounts.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

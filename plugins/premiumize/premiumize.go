@@ -175,7 +175,7 @@ func (p *Plugin) directDL(ctx context.Context, rawURL string, acc *plugins.Accou
 	if token == "" {
 		return file{}, plugins.ErrAccountRequired
 	}
-	if f, ok := p.links.Get(rawURL); ok {
+	if f, ok := p.links.Get(token, rawURL); ok {
 		return f, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -194,7 +194,7 @@ func (p *Plugin) directDL(ctx context.Context, rawURL string, acc *plugins.Accou
 	case resp.Content[0].Link == "":
 		return file{}, fmt.Errorf("%s: %w: no download URL in directdl response", pluginName, plugins.ErrUnavailable)
 	}
-	p.links.Put(rawURL, resp.Content[0])
+	p.links.Put(token, rawURL, resp.Content[0])
 	return resp.Content[0], nil
 }
 
