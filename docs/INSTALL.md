@@ -1,6 +1,7 @@
 # Installation and configuration
 
 - [Docker Compose](#docker-compose)
+- [Unraid](UNRAID.md)
 - [From source](#from-source)
 - [Configuration](#configuration)
 - [Security model](#security-model)
