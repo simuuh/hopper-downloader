@@ -102,6 +102,8 @@ jobs:
         run: |
           for f in extension/*.js; do node --check "$f"; done
           node extension/test/validate-extension.js
+      - name: Browser extension (Mozilla's linter)
+        run: npx --yes web-ext@10.10.0 lint --source-dir extension --ignore-files 'test/**'
 
   go:
     name: Go (vet, test -race, lint)

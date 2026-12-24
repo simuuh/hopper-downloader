@@ -11,6 +11,12 @@ listed under **Upgrade notes**.
 
 - [Live tests](docs/LIVE_TESTS.md) that check the debrid plugins against the
   real services with your own account.
+- [Privacy policy](docs/EXTENSION_PRIVACY.md) for the browser extension.
+
+### Changed
+
+- Browser extension 1.4.0 requires Firefox 140 or later. Firefox now shows at
+  installation which data the extension passes on to your Hopper server.
 
 ### Fixed
 

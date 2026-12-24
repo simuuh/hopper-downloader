@@ -58,7 +58,7 @@ internal/pathsafe  path-traversal-safe joins and filename sanitizing
 internal/scheduler timers for the dispatcher
 plugins/           Hoster interface + one package per hoster
 web/               React UI, built to web/dist and embedded via go:embed
-extension/         MV3 browser extension (Chrome/Edge/Firefox 128+)
+extension/         MV3 browser extension (Chrome/Edge/Firefox 140+)
 ```
 
 Conventions: `log/slog` injected explicitly (no global logger), no
@@ -525,7 +525,7 @@ A valid re-check, a credential update or re-enabling ends the cooldown.
 
 ## Browser extension
 
-MV3, Chrome/Edge and Firefox 128+ (`background` declares both
+MV3, Chrome/Edge and Firefox 140+ (`background` declares both
 `service_worker` and `scripts`). A MAIN-world content script overrides
 `fetch`/`XMLHttpRequest` for `127.0.0.1:9666` and answers the probes
 itself, so no request reaches the network (works in Brave too). Form
@@ -536,9 +536,12 @@ are relayed the same way — filecrypt.cc's helper popup
 (verified against the live helper page, 2026-11);
 `declarativeNetRequest` redirects are the fallback. The target URL's
 host is used with port 9666 for CnL and 9667 for imports; the API token
-is stored in `chrome.storage.local`, never synced. Firefox requires an
-AMO signature (`release.yml` signs when `AMO_API_KEY`/`AMO_API_SECRET`
-are set).
+is stored in `chrome.storage.local`, never synced. Firefox 140 is the
+first version with the built-in consent prompt for
+`data_collection_permissions`, which Mozilla requires of new extensions;
+older versions would need a consent page of their own. A permanent
+Firefox install requires Mozilla's signature — see
+[EXTENSION_STORES.md](EXTENSION_STORES.md).
 
 ## Deployment
 
