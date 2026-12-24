@@ -1708,6 +1708,15 @@ func (m *Manager) runExtraction(firstPart *Item, siblings []*Item, group, pkgPas
 		delete(m.extractTriggered, triggerKey)
 		m.extractTriggeredMu.Unlock()
 	}()
+	// Archives come from strangers: a bug they trigger while being
+	// extracted fails this group instead of crashing the daemon. The
+	// user can retry it, so it runs before the claim is released above.
+	defer func() {
+		if r := recover(); r != nil {
+			m.log.Error("queue: extraction panicked", "item_id", firstPart.ID, "archive", group, "panic", r, "stack", string(debug.Stack()))
+			m.setExtractState(firstPart.PackageID, group, ExtractStateExtractFailed, fmt.Sprintf("internal error: %v", r))
+		}
+	}()
 
 	relPath := m.relPathFor(firstPart, nil)
 	srcPath, err := pathsafe.SafeJoin(m.engine.BaseDir(), relPath)
@@ -1806,6 +1815,8 @@ func (m *Manager) runExtraction(firstPart *Item, siblings []*Item, group, pkgPas
 		for {
 			select {
 			case <-progressDone:
+				return
+			case <-ctx.Done(): // also ends this after a panic in Extract
 				return
 			case <-ticker.C:
 				m.log.Info("queue: extract still running", "item_id", firstPart.ID, "archive", srcPath, "elapsed", time.Since(start).Round(time.Second))

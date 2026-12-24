@@ -23,6 +23,8 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- An internal error while extracting an archive fails that archive instead
+  of stopping Hopper.
 - Browser extension: Click'n'Load works when the Web UI address starts with
   `https://`.
 - Debrid-Link and Premiumize no longer reuse a direct link fetched with
