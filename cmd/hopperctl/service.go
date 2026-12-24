@@ -38,6 +38,7 @@ func cmdServiceInstall(args []string) error {
 	target := fs.String("target", "", "hopperd CnL endpoint, written to hopperctl.yaml")
 	apiTarget := fs.String("api-target", "", "hopperd API endpoint for .dlc/.txt import, written to hopperctl.yaml (default: derived from -target with port 9667)")
 	watchDir := fs.String("watch-dir", "", "directory to watch, written to hopperctl.yaml")
+	fs.Bool(txtFlag, false, "also import .txt files with links, not only .dlc, written to hopperctl.yaml")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -55,6 +56,7 @@ func cmdServiceInstall(args []string) error {
 	if *watchDir != "" {
 		cfg.WatchDir = *watchDir
 	}
+	applyTxtFlag(fs, cfg)
 	msg, err := writeServiceConfigs(cfg)
 	if err != nil {
 		return err

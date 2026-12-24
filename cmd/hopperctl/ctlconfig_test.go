@@ -39,6 +39,9 @@ func TestLoadConfig_DefaultsWhenFileMissing(t *testing.T) {
 	if !cfg.DeleteAfter {
 		t.Errorf("DeleteAfter = false, want true (default)")
 	}
+	if cfg.ImportTxt {
+		t.Errorf("ImportTxt = true, want false (default)")
+	}
 	if cfg.WatchDir == "" {
 		t.Errorf("WatchDir is empty, want a default")
 	}
@@ -54,7 +57,7 @@ func TestLoadConfig_ReadsFileAndAppliesExplicitFalse(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfg.Path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	yamlContent := "target: http://192.0.2.10:9666\nwatch_dir: /tmp/dl\nlog_level: debug\ndelete_after: false\n"
+	yamlContent := "target: http://192.0.2.10:9666\nwatch_dir: /tmp/dl\nlog_level: debug\ndelete_after: false\nimport_txt: true\n"
 	if err := os.WriteFile(cfg.Path, []byte(yamlContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +77,9 @@ func TestLoadConfig_ReadsFileAndAppliesExplicitFalse(t *testing.T) {
 	}
 	if got.DeleteAfter {
 		t.Errorf("DeleteAfter = true, want false (explicit in file)")
+	}
+	if !got.ImportTxt {
+		t.Errorf("ImportTxt = false, want true (explicit in file)")
 	}
 }
 
@@ -213,6 +219,7 @@ func TestSaveConfig_RoundTrips(t *testing.T) {
 	cfg.Target = "http://nas.local:9666"
 	cfg.WatchDir = "/downloads/watch"
 	cfg.DeleteAfter = false
+	cfg.ImportTxt = true
 
 	if err := saveConfig(cfg); err != nil {
 		t.Fatalf("saveConfig: %v", err)
@@ -222,7 +229,7 @@ func TestSaveConfig_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig after save: %v", err)
 	}
-	if got.Target != cfg.Target || got.WatchDir != cfg.WatchDir || got.DeleteAfter != cfg.DeleteAfter {
+	if got.Target != cfg.Target || got.WatchDir != cfg.WatchDir || got.DeleteAfter != cfg.DeleteAfter || got.ImportTxt != cfg.ImportTxt {
 		t.Errorf("round-tripped config mismatch: got %+v, want %+v", got, cfg)
 	}
 }

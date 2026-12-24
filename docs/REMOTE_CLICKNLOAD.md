@@ -71,8 +71,15 @@ hopperctl status
 
 This writes `hopperctl.yaml`, registers a service (systemd --user,
 launchd, or a real Windows Service) and starts a local Click'n'Load relay
-plus an optional `.dlc` / `.txt` folder watcher that imports into hopperd
+plus an optional `.dlc` folder watcher that imports into hopperd
 (`hopperctl login` once for that — it uses the authenticated API).
+
+The watcher looks at your download folder unless you set `watch_dir`, and
+deletes a `.dlc` once it is imported (`delete_after: false` keeps it).
+`.txt` files are ignored by default. To import link lists too, set
+`import_txt: true` or pass `-import-txt`; every new `.txt` that contains a
+link is then imported, so a separate `watch_dir` is a good idea. `.txt`
+files are never deleted.
 
 `hopperctl.yaml` has two targets, because Click'n'Load (port 9666, no
 auth beyond `trusted_cidrs`) and the REST API (port 9667, JWT) are

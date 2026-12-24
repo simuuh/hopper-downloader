@@ -26,12 +26,17 @@ type fileConfig struct {
 	WatchDir    string `yaml:"watch_dir"`
 	LogLevel    string `yaml:"log_level"`
 	DeleteAfter *bool  `yaml:"delete_after"`
+	ImportTxt   bool   `yaml:"import_txt"`
 }
 
 // Config is hopperctl's resolved runtime configuration: the file's
 // contents (if any) with defaults filled in and flag overrides applied.
 // Path is where it was (or would be) loaded from, kept for `status` and
 // `service install` to report.
+//
+// ImportTxt is off by default because WatchDir defaults to the browser's
+// download folder, where most .txt files are not link lists. DeleteAfter
+// only ever applies to .dlc files (see scanOnce).
 type Config struct {
 	Path        string
 	Target      string
@@ -39,6 +44,7 @@ type Config struct {
 	WatchDir    string
 	LogLevel    string
 	DeleteAfter bool
+	ImportTxt   bool
 }
 
 // ResolvedAPITarget returns the hopperd REST API base URL to use for
@@ -193,6 +199,7 @@ func loadConfig() (*Config, error) {
 	if fc.DeleteAfter != nil {
 		cfg.DeleteAfter = *fc.DeleteAfter
 	}
+	cfg.ImportTxt = fc.ImportTxt
 	return cfg, nil
 }
 
@@ -219,6 +226,7 @@ func saveConfigAt(cfg *Config, path string) error {
 		WatchDir:    cfg.WatchDir,
 		LogLevel:    cfg.LogLevel,
 		DeleteAfter: &deleteAfter,
+		ImportTxt:   cfg.ImportTxt,
 	}
 	data, err := yaml.Marshal(fc)
 	if err != nil {

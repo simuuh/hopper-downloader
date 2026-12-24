@@ -130,7 +130,10 @@ correctly — `hopperctl status` reports both:
   `api_target` and whether it was derived) is actually the same hopperd
   instance you intend to import into.
 
-If both check out and files still aren't imported, confirm the watched
+`.txt` files are only imported with `import_txt: true` in
+`hopperctl.yaml` (or `-import-txt`); `hopperctl status` shows the setting.
+
+If all of this checks out and files still aren't imported, confirm the watched
 directory (`watch_dir` in `hopperctl.yaml`, or `-dir`) actually matches
 where your browser saves `.dlc`/`.txt` downloads, and that the files
 weren't already present (and therefore already recorded as "seen") before
@@ -172,6 +175,8 @@ sections that apply to your setup.
 - [ ] Save a `.dlc` into `watch_dir`; within ~2 s its links appear in
       the queue and `hopperctl.log` logs the import.
 - [ ] With `delete_after: true` the `.dlc` is removed afterwards.
+- [ ] A `.txt` with a link in it stays where it is and is not imported,
+      unless `import_txt: true` is set; it is never deleted.
 
 ### Hoster accounts
 

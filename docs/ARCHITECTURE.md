@@ -531,8 +531,10 @@ A valid re-check, a credential update or re-enabling ends the cooldown.
   unencrypted. The self-signed certificate is generated once and reused;
   the browser must accept it once per profile.
 - `watch` polls a folder every second (no fsnotify dependency) and
-  imports new `.dlc`/`.txt` via `/api/v1/import`. Files present at
-  start are ignored.
+  imports new `.dlc` via `/api/v1/import`. Files present at start are
+  ignored. `.txt` is opt-in (`import_txt`), as in the extension, and never
+  deleted: the default folder is Downloads, and the import accepts any
+  text containing a URL, so success doesn't prove it was a link list.
 - `hopperctl.yaml` holds `target` (CnL, port 9666) and `api_target`
   (API, 9667; derived from `target` when empty) — two listeners with
   different auth. The login session (JWT) is stored separately.

@@ -42,7 +42,8 @@ func cmdStatus(args []string) error {
 	fmt.Printf("  api_target:    %s\n", apiTargetDisplay(cfg))
 	fmt.Printf("  watch_dir:     %s\n", cfg.WatchDir)
 	fmt.Printf("  log_level:     %s\n", cfg.LogLevel)
-	fmt.Printf("  delete_after:  %t\n", cfg.DeleteAfter)
+	fmt.Printf("  delete_after:  %t (.dlc only)\n", cfg.DeleteAfter)
+	fmt.Printf("  import_txt:    %t\n", cfg.ImportTxt)
 
 	fmt.Println("proxy (127.0.0.1:9666, HTTPS):", checkProxyURL("https://"+defaultProxyAddr+"/flash/"))
 	fmt.Println("proxy (127.0.0.1:9666, HTTP): ", checkURL("http://"+defaultProxyAddr+"/flash/"))

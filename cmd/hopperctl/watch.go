@@ -37,19 +37,34 @@ const settleDelay = 500 * time.Millisecond
 // hung target must not wedge the watch loop indefinitely.
 const importTimeout = 30 * time.Second
 
-func isImportCandidate(name string) bool {
-	lower := strings.ToLower(name)
-	return strings.HasSuffix(lower, ".dlc") || strings.HasSuffix(lower, ".txt")
+// watchOptions says which directory to watch and what to do with the
+// files in it.
+type watchOptions struct {
+	dir         string
+	deleteAfter bool // remove a .dlc once it is imported; never applies to .txt
+	importTxt   bool // import .txt files too, not only .dlc
 }
 
-// seedSeen records every .dlc/.txt file already present in dir without
+func (c *Config) watchOptions() watchOptions {
+	return watchOptions{dir: c.WatchDir, deleteAfter: c.DeleteAfter, importTxt: c.ImportTxt}
+}
+
+func isTxt(name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".txt")
+}
+
+func isImportCandidate(name string, importTxt bool) bool {
+	return strings.EqualFold(filepath.Ext(name), ".dlc") || (importTxt && isTxt(name))
+}
+
+// seedSeen records every candidate file already present without
 // importing it, so a (re)started watcher never re-floods hopperd with
 // files a prior run already handled.
-func seedSeen(dir string) map[string]bool {
+func seedSeen(opts watchOptions) map[string]bool {
 	seen := make(map[string]bool)
-	if entries, err := os.ReadDir(dir); err == nil {
+	if entries, err := os.ReadDir(opts.dir); err == nil {
 		for _, e := range entries {
-			if !e.IsDir() && isImportCandidate(e.Name()) {
+			if !e.IsDir() && isImportCandidate(e.Name(), opts.importTxt) {
 				seen[e.Name()] = true
 			}
 		}
@@ -57,7 +72,8 @@ func seedSeen(dir string) map[string]bool {
 	return seen
 }
 
-// runWatch polls dir for new .dlc/.txt files until ctx is cancelled,
+// runWatch polls opts.dir for new .dlc (and, if enabled, .txt) files until
+// ctx is cancelled,
 // importing each one against apiTarget (hopperd's REST API base URL —
 // see Config.ResolvedAPITarget, NOT the CnL proxy target the session
 // happens to have logged into) using token for auth (the endpoint is
@@ -66,10 +82,10 @@ func seedSeen(dir string) map[string]bool {
 // imported, so restarting the watcher never re-floods hopperd with old
 // files that a prior run already handled (in particular when
 // delete_after is false and they're still sitting in the directory).
-func runWatch(ctx context.Context, dir string, deleteAfter bool, apiTarget, token string, log *slog.Logger) error {
-	seen := seedSeen(dir)
+func runWatch(ctx context.Context, opts watchOptions, apiTarget, token string, log *slog.Logger) error {
+	seen := seedSeen(opts)
 
-	log.Info("hopperctl: watching directory", "dir", dir, "api_target", apiTarget, "delete_after", deleteAfter)
+	log.Info("hopperctl: watching directory", "dir", opts.dir, "api_target", apiTarget, "delete_after", opts.deleteAfter, "import_txt", opts.importTxt)
 	client := &http.Client{Timeout: importTimeout}
 	ticker := time.NewTicker(watchPollInterval)
 	defer ticker.Stop()
@@ -82,33 +98,36 @@ func runWatch(ctx context.Context, dir string, deleteAfter bool, apiTarget, toke
 		case <-ticker.C:
 			// Logged on change only: at one scan per second, a missing
 			// directory would otherwise flood the log.
-			err := scanOnce(dir, seen, deleteAfter, apiTarget, token, client, log)
+			err := scanOnce(opts, seen, apiTarget, token, client, log)
 			switch {
 			case err != nil && !unreadable:
-				log.Warn("hopperctl: cannot read watch directory, retrying", "dir", dir, "error", err)
+				log.Warn("hopperctl: cannot read watch directory, retrying", "dir", opts.dir, "error", err)
 			case err == nil && unreadable:
-				log.Info("hopperctl: watch directory is readable again", "dir", dir)
+				log.Info("hopperctl: watch directory is readable again", "dir", opts.dir)
 			}
 			unreadable = err != nil
 		}
 	}
 }
 
-// scanOnce imports every new candidate file in dir. The returned error is
-// only about reading dir itself; a failed import is logged here.
-func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, token string, client *http.Client, log *slog.Logger) error {
-	entries, err := os.ReadDir(dir)
+// scanOnce imports every new candidate file in opts.dir. The returned error
+// is only about reading that directory; a failed import is logged here.
+//
+// An imported .txt is never deleted: hopperd accepts any text containing a
+// URL, so a successful import doesn't prove the file was only a link list.
+func scanOnce(opts watchOptions, seen map[string]bool, apiTarget, token string, client *http.Client, log *slog.Logger) error {
+	entries, err := os.ReadDir(opts.dir)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() || !isImportCandidate(e.Name()) || seen[e.Name()] {
+		if e.IsDir() || !isImportCandidate(e.Name(), opts.importTxt) || seen[e.Name()] {
 			continue
 		}
 		seen[e.Name()] = true
 		time.Sleep(settleDelay)
 
-		path := filepath.Join(dir, e.Name())
+		path := filepath.Join(opts.dir, e.Name())
 		res, err := importFile(apiTarget, token, client, path)
 		if err != nil {
 			log.Warn("hopperctl: import failed", "file", e.Name(), "error", err)
@@ -116,7 +135,7 @@ func scanOnce(dir string, seen map[string]bool, deleteAfter bool, apiTarget, tok
 		}
 		log.Info("hopperctl: imported file", "file", e.Name(), "items", len(res.Items), "duplicates", len(res.Duplicates))
 
-		if deleteAfter {
+		if opts.deleteAfter && !isTxt(e.Name()) {
 			if err := os.Remove(path); err != nil {
 				log.Warn("hopperctl: failed to delete imported file", "file", e.Name(), "error", err)
 			}
@@ -180,9 +199,25 @@ func importFile(apiTarget, token string, client *http.Client, path string) (*imp
 	return &result, nil
 }
 
+const (
+	txtFlag      = "import-txt"
+	txtFlagUsage = "also import .txt files with links, not only .dlc (overrides hopperctl.yaml)"
+)
+
+// applyTxtFlag overrides cfg.ImportTxt only if the flag was given, so that
+// both -import-txt and -import-txt=false win over hopperctl.yaml.
+func applyTxtFlag(fs *flag.FlagSet, cfg *Config) {
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == txtFlag {
+			cfg.ImportTxt = f.Value.String() == "true"
+		}
+	})
+}
+
 func cmdWatch(args []string) error {
 	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
 	dir := fs.String("dir", "", "directory to watch (overrides hopperctl.yaml)")
+	fs.Bool(txtFlag, false, txtFlagUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -194,6 +229,7 @@ func cmdWatch(args []string) error {
 	if *dir != "" {
 		cfg.WatchDir = *dir
 	}
+	applyTxtFlag(fs, cfg)
 
 	sess, err := loadSession()
 	if err != nil {
@@ -208,5 +244,5 @@ func cmdWatch(args []string) error {
 	log := newLogger(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return runWatch(ctx, cfg.WatchDir, cfg.DeleteAfter, apiTarget, sess.Token, log)
+	return runWatch(ctx, cfg.watchOptions(), apiTarget, sess.Token, log)
 }
