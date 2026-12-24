@@ -30,6 +30,10 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- Two downloads with the same file name no longer write to the same file,
+  which could mix their contents or replace a finished file. A different
+  file gets a numbered name (`movie (2).mkv`); a second mirror of the same
+  file waits for the first and takes over if that one fails.
 - An internal error while extracting an archive fails that archive instead
   of stopping Hopper.
 - The Docker container no longer shows as unhealthy when Hopper serves HTTPS

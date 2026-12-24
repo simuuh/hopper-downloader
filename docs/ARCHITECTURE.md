@@ -113,6 +113,19 @@ context is cancelled before `Shutdown` records the intent — so it goes
 back to `queued` without using an automatic retry. A panic in a run
 fails that item ("internal error") instead of ending hopperd.
 
+**Destination paths.** Two transfers never write to the same path
+(`claimDestination`, `destination.go`). The name is often known only after
+`Resolve`, so a run reserves its path right before the transfer; the
+reservation lives in the run's handle and ends with it. If the path
+belongs to another item and the reported sizes differ by more than 1%, it
+is another file and gets a numbered name (`movie (2).mkv`; for archive
+parts `movie (2).part1.rar`, so the set stays together). Otherwise it
+counts as the same file from another mirror: the item goes back to
+`queued` until the other run has ended (`waitingFor`, not persisted), then
+finds the finished file and skips the download, or takes over if the
+other mirror failed. Files on disk that no queue item belongs to are left
+to the downloader's own check (`Result.Skipped`).
+
 **Damaged records.** A stored item or package that no longer decodes is
 moved to the `queue_quarantine` bucket (key `<bucket>/<id>`) and logged;
 the rest of the queue loads.

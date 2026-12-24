@@ -146,6 +146,10 @@ type Manager struct {
 	items    map[string]*Item
 	packages map[string]*Package
 	posSeq   int64
+	// waitingFor maps an item to the destination key another run is
+	// writing to (see claimDestination). Guarded by mu; not persisted, a
+	// restart ends every run.
+	waitingFor map[string]string
 
 	// extractTriggered de-duplicates extraction triggers for a given
 	// package+archive-group (see maybeExtract): parallel downloads can
@@ -267,6 +271,7 @@ func New(store *Store, registry *plugins.Registry, engine *downloader.Engine, ac
 		cfg:               cfg,
 		items:             make(map[string]*Item),
 		packages:          make(map[string]*Package),
+		waitingFor:        make(map[string]string),
 		extractTriggered:  make(map[string]bool),
 		extractSlot:       make(chan struct{}, 1),
 		diskCheckAttempts: diskCheckAtt,
@@ -558,7 +563,8 @@ func (m *Manager) tryAdmit() bool {
 type runHandle struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	intent string // "pause"|"cancel"|"shutdown", or "" while running; guarded by Manager.activeMu
+	intent string      // "pause"|"cancel"|"shutdown", or "" while running; guarded by Manager.activeMu
+	dest   destination // guarded by Manager.activeMu
 }
 
 // stop records why the run is being stopped and cancels it. Must be called
@@ -575,7 +581,8 @@ func (h *runHandle) stop(intent string) {
 // a copy of the item and the run. With Config.SequentialParts, an archive
 // part whose lower-numbered sibling hasn't started yet is skipped (see
 // isSequentialBlocked). An item whose previous run hasn't returned yet is
-// skipped too: it starts once that run is gone.
+// skipped too: it starts once that run is gone. So is one waiting for
+// another run to finish the same file (see claimDestination).
 func (m *Manager) pickNext(ctx context.Context) (*Item, *runHandle) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -597,6 +604,9 @@ func (m *Manager) pickNext(ctx context.Context) (*Item, *runHandle) {
 		if _, running := m.active[it.ID]; running {
 			continue
 		}
+		if key, waiting := m.waitingFor[it.ID]; waiting && m.destinationBusyLocked(key) {
+			continue
+		}
 		if blocked(it) {
 			continue
 		}
@@ -607,6 +617,7 @@ func (m *Manager) pickNext(ctx context.Context) (*Item, *runHandle) {
 	if best == nil {
 		return nil, nil
 	}
+	delete(m.waitingFor, best.ID)
 	best.State = StateDownloading
 	best.Error = ""
 	best.RetryAfter = nil
@@ -865,9 +876,13 @@ func (m *Manager) run(it *Item, h *runHandle) {
 	}
 
 	m.placeByRelease(it, info.Name)
+	relPath, ok := m.claimDestination(h, it, info)
+	if !ok {
+		return
+	}
 	req := downloader.Request{
 		URL:          downloadURL,
-		RelPath:      m.relPathFor(it, info),
+		RelPath:      relPath,
 		ExpectedSize: info.Size,
 		HosterKey:    it.HosterKey,
 		OnProgress: func(p downloader.ProgressUpdate) {
@@ -1154,14 +1169,11 @@ func (m *Manager) finishWithIntentCheck(h *runHandle, id string, onError func())
 	}
 }
 
-func (m *Manager) relPathFor(it *Item, info *plugins.FileInfo) string {
-	name := it.Filename
-	if name == "" {
-		name = info.Name
-	}
+// relPathFor returns the download path of it, whose Filename must be set.
+func (m *Manager) relPathFor(it *Item) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.joinPackageDir(it.PackageID, name)
+	return m.relPathLocked(it)
 }
 
 // sanitizePackagePath cleans a "save to" path segment by segment:
@@ -1666,7 +1678,7 @@ const extractProgressPublishInterval = time.Second
 // rather than trusting in-memory Item.State alone — see diskCheckAttempts.
 func (m *Manager) allPartsOnDisk(siblings []*Item) (bool, error) {
 	for _, sib := range siblings {
-		path, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(sib, nil))
+		path, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(sib))
 		if err != nil {
 			return false, err
 		}
@@ -1718,7 +1730,7 @@ func (m *Manager) runExtraction(firstPart *Item, siblings []*Item, group, pkgPas
 		}
 	}()
 
-	relPath := m.relPathFor(firstPart, nil)
+	relPath := m.relPathFor(firstPart)
 	srcPath, err := pathsafe.SafeJoin(m.engine.BaseDir(), relPath)
 	if err != nil {
 		m.log.Error("queue: extract: resolve archive path", "item_id", firstPart.ID, "error", err)
@@ -2030,7 +2042,7 @@ func (m *Manager) deleteArchiveParts(packageID, group string) {
 	m.mu.RUnlock()
 
 	for _, sib := range siblings {
-		path, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(sib, nil))
+		path, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(sib))
 		if err != nil {
 			continue
 		}
@@ -2126,7 +2138,7 @@ func (m *Manager) RetryExtraction(id, extraPassword string) error {
 		return ErrArchiveMissing
 	}
 
-	srcPath, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(firstPart, nil))
+	srcPath, err := pathsafe.SafeJoin(m.engine.BaseDir(), m.relPathFor(firstPart))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrArchiveMissing, err)
 	}
@@ -2818,6 +2830,10 @@ func (m *Manager) Cancel(id string) error {
 	var relPath string
 	if discardNow {
 		relPath = m.relPathLocked(it)
+		// Another item's run may be writing to the same path.
+		m.activeMu.Lock()
+		discardNow = !m.destinationBusyLocked(destinationKey(relPath))
+		m.activeMu.Unlock()
 	}
 	// Database first: if that fails the item stays, instead of vanishing
 	// now and coming back with the next start.
@@ -2826,6 +2842,7 @@ func (m *Manager) Cancel(id string) error {
 		return fmt.Errorf("queue: delete item: %w", err)
 	}
 	delete(m.items, id)
+	delete(m.waitingFor, id)
 	m.mu.Unlock()
 	m.forgetFinished("item:" + id)
 
