@@ -208,7 +208,7 @@
       <tr><th>Accounts</th><td>Several per hoster, rotated automatically when one runs out of traffic. Credentials encrypted at rest (AES-256-GCM).</td></tr>
       <tr><th>Downloads</th><td>Parallel chunks, resumable after a restart. A resumed file must still be the same version on the server (<span class="mono">ETag</span> / <span class="mono">If-Range</span>), and a file is only marked done when every byte arrived. Free disk space is checked before a transfer starts.</td></tr>
       <tr><th>Packages</th><td>Archive parts grouped per release; later parts merge into the existing package; duplicates and mirrors are skipped.</td></tr>
-      <tr><th>Extraction</th><td>RAR (multi-part, password list), ZIP, tar. Automatic once every part is on disk, or on request; one archive at a time, with its progress in percent in the queue.</td></tr>
+      <tr><th>Extraction</th><td>RAR and 7z (multi-part, password list), ZIP, tar. Automatic once every part is on disk, or on request; one archive at a time, with its progress in percent in the queue.</td></tr>
       <tr><th>Notifications</th><td>Webhook or ntfy when a package is finished.</td></tr>
       <tr><th>Runs on</th><td>Docker (amd64, arm64) or a single binary for Linux, macOS, Windows. Web UI embedded, CLI client <span class="mono">hopperctl</span> included. HTTPS built in, or behind your reverse proxy.</td></tr>
     </table>

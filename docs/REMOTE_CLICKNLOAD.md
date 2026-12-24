@@ -40,11 +40,16 @@ widen `clicknload.trusted_cidrs` in `hopper.yaml`.
    unzipped folder.
 3. Open the extension's options and enter your hopperd address.
 
-**Firefox (128 or later)**
-Install `hopper-extension.xpi` from the release (signed by Mozilla, when
-present), or load `manifest.json` from the zip temporarily via
-`about:debugging` → This Firefox → "Load Temporary Add-on". Firefox
-before 128 can't inject the page script the extension relies on.
+**Firefox (140 or later)**
+Load `manifest.json` from the unzipped folder via `about:debugging` →
+This Firefox → "Load Temporary Add-on", then enter your hopperd address
+in the extension's options. Firefox removes a temporary add-on when it
+closes; a permanent install needs a version signed by Mozilla, which
+isn't available yet. Until then, [hopperctl](#2b-hopperctl) is the
+lasting option for Firefox.
+
+What the extension sends and to whom:
+[EXTENSION_PRIVACY.md](EXTENSION_PRIVACY.md).
 
 Automatic `.dlc` import also needs an API token pasted into the
 options page (there is no login in the extension); see the options page

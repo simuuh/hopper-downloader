@@ -21,6 +21,9 @@ make check   # everything CI runs: tests, golangci-lint, web lint/tests/build, e
 make docker  # docker build -f docker/Dockerfile -t hopper:local .
 ```
 
+[docs/LIVE_TESTS.md](docs/LIVE_TESTS.md) checks the debrid plugins
+against the real services with your own account.
+
 `web/dist` isn't committed; build it once before `go build`/`go test`.
 
 Run it locally:

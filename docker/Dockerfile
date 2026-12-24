@@ -20,7 +20,7 @@ COPY web/src ./src
 RUN npm run build
 
 # ---- Stage 2: build the Go binaries ----
-FROM golang:1.26-alpine@sha256:30b1e546a9c7fa3b747c2bdba3a0c7bdf3a02ebb4c5b8405d2f948d7e8aac4ec AS go-builder
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS go-builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -40,10 +40,10 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/hopperctl ./cmd/hopperctl
 
 # ---- Stage 3: minimal runtime image ----
-# Not distroless: auto-extract (item 10) shells out to an external unrar
-# binary, which distroless's static image (no package manager, no shell)
-# can't host. debian:12-slim + apt gets us unrar while keeping the image
-# small; ca-certificates is added explicitly since slim doesn't include
+# Not distroless: auto-extract shells out to external unrar and 7-Zip
+# binaries, which distroless's static image (no package manager, no
+# shell) can't host. debian:12-slim + apt gets us both while keeping the
+# image small; ca-certificates is added explicitly since slim doesn't include
 # it by default (needed for outbound HTTPS to hosters and
 # service.jdownloader.org). hopperd runs as PUID:PGID (default 1000:1000),
 # set up by docker/entrypoint.sh — see there.
@@ -59,7 +59,7 @@ RUN (test -f /etc/apt/sources.list.d/debian.sources \
         && sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources) \
     || sed -i 's/ main$/ main contrib non-free non-free-firmware/' /etc/apt/sources.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates unrar \
+    ca-certificates unrar 7zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=go-builder /out/hopperd /usr/local/bin/hopperd

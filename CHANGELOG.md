@@ -7,6 +7,42 @@ listed under **Upgrade notes**.
 
 ## [Unreleased]
 
+### Added
+
+- 7z archives are extracted, including split ones (`.7z.001`), encrypted
+  ones and the password list. The Docker image includes 7-Zip; other
+  installs need `7zz`, `7z` or `7za` (or `extract.sevenzip_path`).
+- A [template for Unraid](docs/UNRAID.md).
+- [Live tests](docs/LIVE_TESTS.md) that check the debrid plugins against the
+  real services with your own account.
+- [Privacy policy](docs/EXTENSION_PRIVACY.md) for the browser extension.
+
+### Changed
+
+- Browser extension 1.4.0 requires Firefox 140 or later. Firefox now shows at
+  installation which data the extension passes on to your Hopper server.
+
+### Security
+
+- Built with Go 1.26.12, which fixes seven vulnerabilities in Go's standard
+  library that Hopper's code can reach. CI now checks for known
+  vulnerabilities.
+
+### Fixed
+
+- Two downloads with the same file name no longer write to the same file,
+  which could mix their contents or replace a finished file. A different
+  file gets a numbered name (`movie (2).mkv`); a second mirror of the same
+  file waits for the first and takes over if that one fails.
+- An internal error while extracting an archive fails that archive instead
+  of stopping Hopper.
+- The Docker container no longer shows as unhealthy when Hopper serves HTTPS
+  itself (`server.tls_cert_file`).
+- Browser extension: Click'n'Load works when the Web UI address starts with
+  `https://`.
+- Debrid-Link and Premiumize no longer reuse a direct link fetched with
+  another account after you switch accounts.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

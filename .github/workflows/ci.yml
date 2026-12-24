@@ -102,6 +102,8 @@ jobs:
         run: |
           for f in extension/*.js; do node --check "$f"; done
           node extension/test/validate-extension.js
+      - name: Browser extension (Mozilla's linter)
+        run: npx --yes web-ext@10.10.0 lint --source-dir extension --ignore-files 'test/**'
 
   go:
     name: Go (vet, test -race, lint)
@@ -120,11 +122,34 @@ jobs:
       - name: Placeholder web/dist for go:embed
         run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
       - run: go vet ./...
+      # Never run in CI (it needs an account), but it has to keep compiling.
+      - run: go vet -tags live ./plugins/livetest
       - name: Test (race detector)
         run: go test ./... -race -timeout 300s
       - uses: golangci/golangci-lint-action@v9
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
+
+  # Reports known vulnerabilities in the dependencies and in Go itself,
+  # as far as the code reaches them. A job of its own: a vulnerability
+  # published today fails it without anything in the PR being wrong, so it
+  # isn't meant to be a required check. The fix is usually a newer
+  # toolchain in go.mod (and the golang digest in docker/Dockerfile).
+  vulncheck:
+    name: Known vulnerabilities (govulncheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Placeholder web/dist for go:embed
+        run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   docker:
     name: Docker image builds

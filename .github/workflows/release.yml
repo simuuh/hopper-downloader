@@ -86,59 +86,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # The same zip is uploaded to the extension stores, see
+      # docs/EXTENSION_STORES.md.
       - name: Zip browser extension
         run: |
           mkdir -p dist
           cd extension
-          zip -r ../dist/hopper-extension.zip .
+          zip -r ../dist/hopper-extension.zip . -x 'test/*'
       - uses: actions/upload-artifact@v7
         with:
           name: extension
           path: dist/hopper-extension.zip
-          retention-days: 1
-
-  # Signs the same extension/ source for Firefox via Mozilla's official
-  # web-ext CLI and addons.mozilla.org (AMO) API — a raw zip is NOT
-  # installable in a normal (non-Developer-Edition/ESR-with-signing-
-  # disabled) Firefox; AMO signing is required even for self-hosted/
-  # "unlisted" distribution, there's no way around it the way Chrome/Edge
-  # allow loading an unsigned .zip. Requires AMO_API_KEY/AMO_API_SECRET
-  # repo secrets (Mozilla Add-on Developer Hub → "Manage API Keys" —
-  # https://addons.mozilla.org/developers/addon/api/key/); this step
-  # can't be provisioned or end-to-end tested without a real Mozilla
-  # account, so it degrades gracefully (skips signing, not the release)
-  # when those secrets aren't configured yet rather than failing the
-  # whole pipeline. See extension/manifest.json's browser_specific_
-  # settings for the Firefox-side id/strict_min_version this submission
-  # is tied to.
-  sign-extension-firefox:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - name: Sign for Firefox (AMO)
-        id: sign
-        run: |
-          if [ -z "${{ secrets.AMO_API_KEY }}" ] || [ -z "${{ secrets.AMO_API_SECRET }}" ]; then
-            echo "AMO_API_KEY/AMO_API_SECRET repo secrets are not set — skipping Firefox signing for this release. See this job's own comment in release.yml for how to obtain them."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          npx --yes web-ext@latest sign \
-            --source-dir extension \
-            --artifacts-dir dist \
-            --channel unlisted \
-            --api-key "${{ secrets.AMO_API_KEY }}" \
-            --api-secret "${{ secrets.AMO_API_SECRET }}"
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
-        if: steps.sign.outputs.signed == 'true'
-        with:
-          name: extension-firefox
-          path: dist/*.xpi
           retention-days: 1
 
   # Multi-arch image without QEMU: each architecture builds natively on its
@@ -240,7 +198,7 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:$TAG"
 
   release:
-    needs: [build-binaries, build-extension, sign-extension-firefox, docker-manifest]
+    needs: [build-binaries, build-extension, docker-manifest]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -252,17 +210,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: extension
-          path: dist
-      - name: Download signed Firefox extension (if AMO signing was configured)
-        # sign-extension-firefox only uploads this artifact when
-        # AMO_API_KEY/AMO_API_SECRET are configured — continue-on-error
-        # so a release isn't blocked on a Firefox-signing setup step
-        # that's optional and can't be provisioned by this workflow
-        # itself (see that job's own comment).
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: extension-firefox
           path: dist
       # The install files (also fetched straight from main, see README) are
       # attached to every release too, so a pinned version can be

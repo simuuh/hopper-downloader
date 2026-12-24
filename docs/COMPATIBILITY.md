@@ -38,7 +38,7 @@ falls through to `directhttp`.
 
 ## Browsers
 
-- **Chrome / Edge / Firefox 128+** — Click'n'Load works with the browser
+- **Chrome / Edge / Firefox 140+** — Click'n'Load works with the browser
   extension, or with `hopperctl proxy` after accepting its certificate
   once (`https://127.0.0.1:9666/flash/`).
 - **Brave / hardened Firefox** — Shields or strict tracking protection

@@ -1,6 +1,7 @@
 # Installation and configuration
 
 - [Docker Compose](#docker-compose)
+- [Unraid](UNRAID.md)
 - [From source](#from-source)
 - [Configuration](#configuration)
 - [Security model](#security-model)
@@ -73,7 +74,7 @@ isn't writable for `PUID:PGID`, the log says so.
 on amd64 and arm64.
 
 **Building the image yourself** (development, unreleased changes):
-`git clone https://github.com/simuuh/hopper-downloader && cd hopper/docker &&
+`git clone https://github.com/simuuh/hopper-downloader && cd hopper-downloader/docker &&
 docker compose up --build -d` — same `.env` settings, in `docker/.env`.
 
 ## From source
@@ -94,8 +95,9 @@ Without a `hopper.yaml`, hopperd uses its defaults (downloads in
 to `hopper.yaml` and pass `-config hopper.yaml`. Explicitly configured
 secrets (`HOPPER_JWT_SECRET`, `HOPPER_ADMIN_PASSWORD_HASH` from
 `hopperctl hash-password`, `HOPPER_ENCRYPTION_KEY`) always take
-precedence over generated ones. Auto-extraction of RAR archives needs an
-`unrar` binary (the Docker image includes it).
+precedence over generated ones. Auto-extraction needs an `unrar`
+binary for RAR and 7-Zip (`7zz`, `7z` or `7za`) for 7z archives (the
+Docker image includes both).
 
 ## Configuration
 

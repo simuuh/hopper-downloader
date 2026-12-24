@@ -1,0 +1,47 @@
+name: Publish extension (Firefox)
+
+# Submits extension/ as a new version of the listing on
+# addons.mozilla.org. Started by hand and separate from releases: the
+# extension has its own version number, and Mozilla accepts each one only
+# once, so submitting with every release would fail whenever the extension
+# hasn't changed. Setup and first submission: docs/EXTENSION_STORES.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-extension
+  cancel-in-progress: false
+
+jobs:
+  firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Read by web-ext itself, so the values never appear on a command line.
+      WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+      WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+    steps:
+      - name: Check the secrets
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::error::Set the repository secrets AMO_API_KEY and AMO_API_SECRET, see docs/EXTENSION_STORES.md"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node extension/test/validate-extension.js
+      - name: Submit to addons.mozilla.org
+        # approval-timeout 0: don't wait for Mozilla's review, which can
+        # take days; the listing updates itself once it is approved.
+        run: |
+          npx --yes web-ext@10.10.0 sign \
+            --source-dir extension \
+            --ignore-files 'test/**' \
+            --artifacts-dir "$RUNNER_TEMP" \
+            --channel listed \
+            --approval-timeout 0

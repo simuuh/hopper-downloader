@@ -6,6 +6,7 @@ package multihost
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -191,12 +192,24 @@ func (c *Client) Do(ctx context.Context, build func(context.Context) (*http.Requ
 // ResultCache remembers a per-link result for a short time, so Resolve
 // and the FetchDownloadURL that follows it can share one API call where
 // the service has no separate "check" endpoint (and each call would add
-// the link to the account's history again).
+// the link to the account's history again). Results belong to the account
+// that fetched them: a direct link counts against that account and stops
+// working with it, so another account never gets it.
 type ResultCache[T any] struct {
 	TTL time.Duration
 
 	mu      sync.Mutex
-	entries map[string]cached[T]
+	entries map[resultKey]cached[T]
+}
+
+// resultKey is a digest, so the cache doesn't hold account tokens.
+type resultKey [sha256.Size]byte
+
+func resultKeyFor(token, link string) resultKey {
+	// Hashing the token first gives it a fixed length, so no token/link
+	// pair can run into another one.
+	t := sha256.Sum256([]byte(token))
+	return sha256.Sum256(append(t[:], link...))
 }
 
 type cached[T any] struct {
@@ -204,11 +217,12 @@ type cached[T any] struct {
 	at  time.Time
 }
 
-// Get returns the cached value for key, if present and younger than TTL.
-func (c *ResultCache[T]) Get(key string) (T, bool) {
+// Get returns the value token's account got for link, if present and
+// younger than TTL.
+func (c *ResultCache[T]) Get(token, link string) (T, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e, ok := c.entries[key]
+	e, ok := c.entries[resultKeyFor(token, link)]
 	if !ok || time.Since(e.at) >= c.TTL {
 		var zero T
 		return zero, false
@@ -216,12 +230,12 @@ func (c *ResultCache[T]) Get(key string) (T, bool) {
 	return e.val, true
 }
 
-// Put stores val for key and drops expired entries.
-func (c *ResultCache[T]) Put(key string, val T) {
+// Put stores what token's account got for link and drops expired entries.
+func (c *ResultCache[T]) Put(token, link string, val T) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
-		c.entries = make(map[string]cached[T])
+		c.entries = make(map[resultKey]cached[T])
 	}
 	now := time.Now()
 	for k, e := range c.entries {
@@ -229,5 +243,5 @@ func (c *ResultCache[T]) Put(key string, val T) {
 			delete(c.entries, k)
 		}
 	}
-	c.entries[key] = cached[T]{val: val, at: now}
+	c.entries[resultKeyFor(token, link)] = cached[T]{val: val, at: now}
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Hopper",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Route Click'n'Load and .dlc downloads to Hopper",
   "icons": {
     "16": "icons/icon-16.png",
@@ -27,7 +27,10 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "hopper@simuuh.ovh",
-      "strict_min_version": "128.0"
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent", "authenticationInfo"]
+      }
     }
   },
   "background": {

@@ -13,6 +13,10 @@ func TestDetect(t *testing.T) {
 		"movie.part01.rar": KindRAR,
 		"movie.part1.rar":  KindRAR,
 		"movie.r00":        KindRAR,
+		"movie.7z":         Kind7z,
+		"movie.7z.001":     Kind7z,
+		"MOVIE.7Z.012":     Kind7z,
+		"movie.001":        KindNone, // any split file, not necessarily an archive
 		"movie.txt":        KindNone,
 		"movie":            KindNone,
 		"MOVIE.RAR":        KindRAR, // extension matching is case-insensitive
@@ -33,6 +37,9 @@ func TestIsFirstPart(t *testing.T) {
 		"movie.rar":        true,  // plain/first-volume name
 		"movie.r00":        false, // legacy continuation volume, not the first part
 		"movie.zip":        true,  // non-RAR archives are always "their own first part"
+		"movie.7z":         true,
+		"movie.7z.001":     true,
+		"movie.7z.002":     false,
 		"movie.txt":        false,
 	}
 	for name, want := range cases {
@@ -51,6 +58,8 @@ func TestGroupBase(t *testing.T) {
 		"movie.tar.gz":     "movie",
 		"movie.tar.bz2":    "movie",
 		"movie.zip":        "movie",
+		"movie.7z":         "movie",
+		"movie.7z.002":     "movie",
 	}
 	for name, want := range cases {
 		if got := GroupBase(name); got != want {
@@ -72,6 +81,8 @@ func TestPartNumber(t *testing.T) {
 		{"legacy r00 is the second file", "movie.r00", 2, true},
 		{"legacy r01 is the third file", "movie.r01", 3, true},
 		{"plain rar is part 1", "movie.rar", 1, true},
+		{"split 7z", "movie.7z.012", 12, true},
+		{"single 7z", "movie.7z", 0, false},
 		{"zip has no part concept", "movie.zip", 0, false},
 		{"tar.gz has no part concept", "movie.tar.gz", 0, false},
 		{"non-archive filename", "movie.mp4", 0, false},

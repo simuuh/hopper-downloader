@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>hopper</Name>
+  <Repository>ghcr.io/simuuh/hopper-downloader:latest</Repository>
+  <Registry>https://github.com/simuuh/hopper-downloader/pkgs/container/hopper-downloader</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/simuuh/hopper-downloader/issues</Support>
+  <Project>https://github.com/simuuh/hopper-downloader</Project>
+  <ReadMe>https://github.com/simuuh/hopper-downloader/blob/main/docs/UNRAID.md</ReadMe>
+  <License>MIT</License>
+  <Overview>Download manager for debrid services (Real-Debrid, AllDebrid, Debrid-Link, Premiumize.me) and file hosters, with a web interface. Takes links from Click'n'Load buttons through a browser extension, from DLC files or by copy and paste, groups the parts of a release, extracts RAR, 7z, ZIP and tar archives and sends a notification when a package is finished. No telemetry. First start: the password for the user "admin" is printed in the container's log.</Overview>
+  <Category>Downloaders:</Category>
+  <ExtraSearchTerms>debrid clicknload click'n'load dlc jdownloader pyload one-click hoster</ExtraSearchTerms>
+  <Icon>https://raw.githubusercontent.com/simuuh/hopper-downloader/main/web/public/icon-512.png</Icon>
+  <WebUI>http://[IP]:[PORT:9667]</WebUI>
+  <Config Name="WebUI Port" Target="9667" Default="9667" Mode="tcp" Description="Port of the web interface." Type="Port" Display="always" Required="true" Mask="false"/>
+  <Config Name="Click'n'Load Port" Target="9666" Default="9666" Mode="tcp" Description="Receives links from the browser extension, which always uses port 9666. It has no login: any device on your network can add links, which stay paused until you start them. Remove this entry if you don't use Click'n'Load." Type="Port" Display="always" Required="false" Mask="false"/>
+  <Config Name="Downloads" Target="/downloads" Default="" Mode="rw" Description="Folder for downloads and extracted files, for example /mnt/user/downloads." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/hopper" Mode="rw" Description="Database, settings and the key that decrypts your stored accounts. Back up this folder." Type="Path" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User that owns the downloads. 99 is Unraid's user nobody." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group that owns the downloads. 100 is Unraid's group users." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="Click'n'Load Address" Target="HOPPER_CLICKNLOAD_HOST" Default="0.0.0.0" Mode="" Description="Address Click'n'Load listens on inside the container. Keep 0.0.0.0, otherwise the port above can't be reached." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="Click'n'Load Networks" Target="HOPPER_CLICKNLOAD_TRUSTED_CIDRS" Default="127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7" Mode="" Description="Networks that may send Click'n'Load links. The default allows private addresses only." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+</Container>

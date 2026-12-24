@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -81,7 +82,7 @@ func run() error {
 			return fmt.Errorf("load config: %w", err)
 		}
 		if *healthcheck {
-			return runHealthcheck(peek.Server.Port)
+			return runHealthcheck(peek.Server.Port, peek.Server.TLSCertFile != "" && peek.Server.TLSKeyFile != "")
 		}
 		return runSetAdminPassword(peek)
 	}
@@ -218,7 +219,7 @@ func run() error {
 	// than its value: by the time anything actually calls these methods
 	// (an item completing, well after this function's setup section
 	// finishes), settingsMgr is assigned. See settingsExtractAdapter.
-	extractor := &extract.Extractor{UnrarPath: cfg.Extract.UnrarPath}
+	extractor := &extract.Extractor{UnrarPath: cfg.Extract.UnrarPath, SevenZipPath: cfg.Extract.SevenZipPath}
 	extractSettingsAdapter := settingsExtractAdapter{get: func() settings.Settings {
 		if settingsMgr == nil {
 			return settings.Settings{}
@@ -415,11 +416,20 @@ func run() error {
 }
 
 // runHealthcheck hits a locally running hopperd's /healthz. It exists for
-// Docker's HEALTHCHECK: the distroless runtime image has no shell,
-// curl, or wget, so the check has to be the application binary itself.
-func runHealthcheck(port int) error {
+// Docker's HEALTHCHECK: the runtime image has no curl or wget, so the
+// check has to be the application binary itself. useTLS says whether that
+// port serves HTTPS.
+func runHealthcheck(port int, useTLS bool) error {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+		// The certificate is issued for the server's public name, never
+		// for 127.0.0.1. The request stays on this machine and carries no
+		// secret.
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // G402: see above
+	}
+	resp, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d/healthz", scheme, port))
 	if err != nil {
 		return fmt.Errorf("healthcheck request failed: %w", err)
 	}

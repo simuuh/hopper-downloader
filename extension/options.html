@@ -14,16 +14,10 @@
       <label for="target-url">Target URL</label>
       <input id="target-url" type="text" placeholder="http://nas.local:9667" autocomplete="off" />
       <p class="hint">
-        Your hopperd host. Only the hostname is used &mdash; Click&rsquo;n&rsquo;Load
-        redirects always go to port 9666, .dlc import always goes to port 9667
-        (the API port), regardless of the port typed here. hopperd's own CnL
-        listener stays plain HTTP, so the redirect destination keeps whatever
-        scheme you type here (usually <code>http://</code>) &mdash; only the
-        <em>local</em> address this intercepts changed, from
-        <code>http://127.0.0.1:9666</code> to
-        <code>https://127.0.0.1:9666</code>, to match what an HTTPS hoster
-        page's Click&rsquo;n&rsquo;Load button actually targets (browsers
-        block a plain-HTTP request from an HTTPS page as mixed content).
+        Your hopperd address, as you open the Web UI (<code>http://</code>
+        or <code>https://</code>). .dlc import uses port 9667 there, whatever
+        port you type; Click&rsquo;n&rsquo;Load goes to port 9666 on the same
+        host, always over plain HTTP.
       </p>
 
       <label for="api-token">API token (for .dlc import)</label>

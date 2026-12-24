@@ -8,8 +8,8 @@ more detail than fits here.
 
 A running extraction shows its progress in percent in the queue
 ("Extracting… 45%" and the bar). If the percentage keeps rising, it is
-working — a large multi-part RAR set can legitimately take many minutes.
-An unrar that prints no progress leaves it at "Extracting…" without a
+working — a large multi-part set can legitimately take many minutes.
+An unrar or 7-Zip that prints no progress leaves it at "Extracting…" without a
 number; then hopperd's log helps: it says `queue: extract still running`
 with an elapsed time every 60s while a real extraction is in progress,
 which tells "genuinely still running" apart from "actually stuck".

@@ -26,6 +26,7 @@ type fakeExtractor struct {
 	mu    sync.Mutex
 	calls []extractCall
 	err   error
+	panic bool // panic on the first call
 }
 
 type extractCall struct {
@@ -37,7 +38,11 @@ func (f *fakeExtractor) Extract(ctx context.Context, srcPath, destDir, pkgPasswo
 	f.mu.Lock()
 	f.calls = append(f.calls, extractCall{srcPath, destDir, pkgPassword, userPasswords})
 	err := f.err
+	doPanic := f.panic && len(f.calls) == 1
 	f.mu.Unlock()
+	if doPanic {
+		panic("malformed archive")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1139,4 +1144,51 @@ func TestRunExtraction_PublishesProgress(t *testing.T) {
 	if got := waitForExtractState(t, mgr, it.ID); got.ExtractProgress != 0 {
 		t.Errorf("ExtractProgress after extraction = %d, want 0", got.ExtractProgress)
 	}
+}
+
+func TestManager_ExtractionPanicFailsOnlyThatArchive(t *testing.T) {
+	srv := staticFileServer(t, []byte("zip content"))
+	fe := &fakeExtractor{panic: true}
+	mgr, _ := newExtractTestManager(t, fe, &fakeExtractSettings{enabled: true}, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr.Start(ctx)
+
+	waitForExtract := func(id string, want ExtractState) {
+		t.Helper()
+		var got ExtractState
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			it, ok := mgr.Get(id)
+			if !ok {
+				t.Fatal("item is gone")
+			}
+			if got = it.ExtractState; got == want {
+				return
+			}
+		}
+		t.Fatalf("extract state = %q, want %q", got, want)
+	}
+
+	first, err := mgr.addItem("", srv.URL+"/first.zip", AddOptions{Filename: "first.zip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForExtract(first.ID, ExtractStateExtractFailed)
+
+	// The slot and the claim are free again: other archives and a retry
+	// of this one still work.
+	second, err := mgr.addItem("", srv.URL+"/second.zip", AddOptions{Filename: "second.zip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForExtract(second.ID, ExtractStateExtracted)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if err = mgr.RetryExtraction(first.ID, ""); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	waitForExtract(first.ID, ExtractStateExtracted)
 }

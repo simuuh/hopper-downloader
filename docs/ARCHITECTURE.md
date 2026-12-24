@@ -28,7 +28,7 @@ for writing a hoster plugin see [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md).
 | `hopperctl` | client PC (optional) | CLI client, local Click'n'Load relay, `.dlc` folder watcher, OS service |
 | `extension/` | browser (optional) | Alternative to `hopperctl` for the remote setup: intercepts Click'n'Load and `.dlc` downloads |
 
-Go 1.26+ (`toolchain go1.26.9` — a supported release; golangci-lint and
+Go 1.26+ (`toolchain go1.26.12` — a supported release; golangci-lint and
 govulncheck must be able to load it), no CGO. All state lives in one
 bbolt file (`database.path`), stamped with its layout version
 (`internal/dbschema`): hopperd refuses a database a newer release wrote
@@ -44,7 +44,7 @@ cmd/hopperctl      client CLI, CnL proxy, folder watch, service install
 api/               REST /api/v1, JWT auth, WebSocket /ws, OpenAPI spec
 internal/queue     packages/items, dispatcher, grouping (AddLinks), extraction trigger
 internal/downloader chunked resumable HTTP engine, bandwidth limits
-internal/extract   zip/tar via stdlib, rar via external unrar
+internal/extract   zip/tar via stdlib, rar and 7z via external unrar and 7-Zip
 internal/clicknload Click'n'Load 1/2 listener
 internal/dlc       DLC container decryption
 internal/account   encrypted hoster credentials, validation cache
@@ -58,7 +58,7 @@ internal/pathsafe  path-traversal-safe joins and filename sanitizing
 internal/scheduler timers for the dispatcher
 plugins/           Hoster interface + one package per hoster
 web/               React UI, built to web/dist and embedded via go:embed
-extension/         MV3 browser extension (Chrome/Edge/Firefox 128+)
+extension/         MV3 browser extension (Chrome/Edge/Firefox 140+)
 ```
 
 Conventions: `log/slog` injected explicitly (no global logger), no
@@ -112,6 +112,19 @@ while the Manager is stopping counts as shut down — hopperd's signal
 context is cancelled before `Shutdown` records the intent — so it goes
 back to `queued` without using an automatic retry. A panic in a run
 fails that item ("internal error") instead of ending hopperd.
+
+**Destination paths.** Two transfers never write to the same path
+(`claimDestination`, `destination.go`). The name is often known only after
+`Resolve`, so a run reserves its path right before the transfer; the
+reservation lives in the run's handle and ends with it. If the path
+belongs to another item and the reported sizes differ by more than 1%, it
+is another file and gets a numbered name (`movie (2).mkv`; for archive
+parts `movie (2).part1.rar`, so the set stays together). Otherwise it
+counts as the same file from another mirror: the item goes back to
+`queued` until the other run has ended (`waitingFor`, not persisted), then
+finds the finished file and skips the download, or takes over if the
+other mirror failed. Files on disk that no queue item belongs to are left
+to the downloader's own check (`Result.Skipped`).
 
 **Damaged records.** A stored item or package that no longer decodes is
 moved to the `queue_quarantine` bucket (key `<bucket>/<id>`) and logged;
@@ -287,12 +300,14 @@ left, `ErrUnsupportedHost` is a transient failure (automatic retry).
 **Multi-hosters (`plugins/internal/multihost`).** Real-Debrid predates
 it; AllDebrid, Debrid-Link and Premiumize share a host-list cache (1 h,
 stale list kept on a failed refresh, cleared on an invalid key), a
-rate-limited client with 429 retries and a 10-minute per-link result
-cache. Debrid-Link and Premiumize have no separate "check" endpoint, so
+rate-limited client with 429 retries and a 10-minute result cache per
+account and link. Debrid-Link and Premiumize have no separate "check" endpoint, so
 `Resolve` already generates the link and `FetchDownloadURL` reuses it.
 AllDebrid's "delayed" links are polled every 5 s for up to 2 min.
 
-**API research status.** Hoster APIs were verified as far as possible:
+**API research status.** Hoster APIs were verified as far as possible
+([LIVE_TESTS.md](LIVE_TESTS.md) checks the debrid services with a real
+account):
 
 | Plugin | Verified | Unverified |
 | --- | --- | --- |
@@ -318,13 +333,21 @@ to the plain premium page and respects `accounts.referral_links`.
 
 `internal/extract` extracts one archive and knows nothing about
 packages: zip/tar.gz/tar.bz2 with the standard library, RAR (incl.
-multi-part) via an external `unrar` (the Docker image ships it).
+multi-part) via an external `unrar` and 7z (incl. `.7z.001` volumes) via
+7-Zip (the Docker image ships both).
 Passwords are tried as: none → package password → user list from the
 settings (no built-in list). zip and tar extraction stop when their
 context ends (extraction timeout, shutdown), after 100 000 entries, or
 when the output exceeds 100 times the archive's size (at least 1 GiB) —
 a decompression bomb, not a download; a file left unfinished is
-removed.
+removed. For 7z the same limits are checked against 7-Zip's listing
+before anything is written. 7-Zip then extracts into a hidden
+`.<name>.extracting` folder next to the archive, and the files move out
+once it succeeded: with a wrong password it writes whole files of garbage
+before the checksum fails. An archive containing links is refused, and
+the archive type is passed explicitly so that a file named `.7z` can't
+reach 7-Zip's other parsers. Checked against 7-Zip 26.02 (the image's),
+23.01 and p7zip 16.02.
 
 `queue.Manager.maybeExtract` decides *when*: on every completion it
 checks whether all items of the item's archive group in the same
@@ -355,7 +378,7 @@ as `extract_progress` (percent), published at most once a second and not
 persisted: zip counts written bytes against the declared sizes, tar the
 compressed bytes read, RAR takes the percentage unrar redraws after
 backspaces (unrar 6.21 prints it to a pipe too, across the whole volume
-set). An archive being extracted can't be removed from the
+set; 7-Zip likewise with `-bsp1`). An archive being extracted can't be removed from the
 queue (`Cancel` returns `ErrExtractInProgress`): unrar would keep running
 and its result, and the delete-after cleanup, would be lost. One that is
 still queued can be removed; right before extracting, `beginExtraction`
@@ -523,7 +546,7 @@ A valid re-check, a credential update or re-enabling ends the cooldown.
 
 ## Browser extension
 
-MV3, Chrome/Edge and Firefox 128+ (`background` declares both
+MV3, Chrome/Edge and Firefox 140+ (`background` declares both
 `service_worker` and `scripts`). A MAIN-world content script overrides
 `fetch`/`XMLHttpRequest` for `127.0.0.1:9666` and answers the probes
 itself, so no request reaches the network (works in Brave too). Form
@@ -534,13 +557,16 @@ are relayed the same way — filecrypt.cc's helper popup
 (verified against the live helper page, 2026-11);
 `declarativeNetRequest` redirects are the fallback. The target URL's
 host is used with port 9666 for CnL and 9667 for imports; the API token
-is stored in `chrome.storage.local`, never synced. Firefox requires an
-AMO signature (`release.yml` signs when `AMO_API_KEY`/`AMO_API_SECRET`
-are set).
+is stored in `chrome.storage.local`, never synced. Firefox 140 is the
+first version with the built-in consent prompt for
+`data_collection_permissions`, which Mozilla requires of new extensions;
+older versions would need a consent page of their own. A permanent
+Firefox install requires Mozilla's signature — see
+[EXTENSION_STORES.md](EXTENSION_STORES.md).
 
 ## Deployment
 
-- Image: `debian:12-slim` (needs `unrar` from non-free), multi-arch
+- Image: `debian:12-slim` (needs `unrar` from non-free, and `7zip`), multi-arch
   (amd64 + arm64 built natively), `ghcr.io/simuuh/hopper-downloader`.
 - Zero-config start: without `hopper.yaml`, defaults plus `HOPPER_*`
   variables apply. Unset JWT secret, encryption key and admin password
