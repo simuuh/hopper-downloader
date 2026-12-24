@@ -7,6 +7,11 @@ listed under **Upgrade notes**.
 
 ## [Unreleased]
 
+### Added
+
+- [Live tests](docs/LIVE_TESTS.md) that check the debrid plugins against the
+  real services with your own account.
+
 ### Fixed
 
 - Debrid-Link and Premiumize no longer reuse a direct link fetched with

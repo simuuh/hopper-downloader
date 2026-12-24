@@ -120,6 +120,8 @@ jobs:
       - name: Placeholder web/dist for go:embed
         run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
       - run: go vet ./...
+      # Never run in CI (it needs an account), but it has to keep compiling.
+      - run: go vet -tags live ./plugins/livetest
       - name: Test (race detector)
         run: go test ./... -race -timeout 300s
       - uses: golangci/golangci-lint-action@v9

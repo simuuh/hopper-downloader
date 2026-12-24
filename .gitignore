@@ -31,6 +31,8 @@ hopper.yaml
 .env
 docker/.env
 docker/secrets.env
+# API keys for plugins/livetest
+.env.live
 
 hopper.yaml
 

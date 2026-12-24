@@ -292,7 +292,9 @@ account and link. Debrid-Link and Premiumize have no separate "check" endpoint, 
 `Resolve` already generates the link and `FetchDownloadURL` reuses it.
 AllDebrid's "delayed" links are polled every 5 s for up to 2 min.
 
-**API research status.** Hoster APIs were verified as far as possible:
+**API research status.** Hoster APIs were verified as far as possible
+([LIVE_TESTS.md](LIVE_TESTS.md) checks the debrid services with a real
+account):
 
 | Plugin | Verified | Unverified |
 | --- | --- | --- |
