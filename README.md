@@ -25,7 +25,7 @@ DLC like JDownloader, but is built to run headless from the start:
   to your NAS through a browser extension.
 - **Debrid-first.** One account at Real-Debrid, AllDebrid, Debrid-Link
   or Premiumize.me covers most hosters; native plugins exist for
-  Rapidgator, 1fichier, Katfile and DDownload.
+  Rapidgator, 1fichier and Katfile.
 - **Private.** No telemetry, no phone-home, hoster credentials encrypted
   at rest.
 
