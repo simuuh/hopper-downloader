@@ -551,6 +551,9 @@ A valid re-check, a credential update or re-enabling ends the cooldown.
   user's `%APPDATA%\hopper\`. Install copies the binary to
   `%ProgramFiles%\Hopper\` and registers that copy: a LocalSystem
   service must not run a file the user can replace (e.g. in Downloads).
+  Its login session is `%ProgramData%\hopper\hopperctl.json` (copied by
+  install or written by `login -service`), with an access list for SYSTEM
+  and Administrators only: every local account can read `%ProgramData%`.
 
 ## Browser extension
 
@@ -636,5 +639,3 @@ Firefox install requires Mozilla's signature — see
 - Katfile and Rapidgator free-tier flows are unverified/not implemented
   for scraping-based downloads.
 - 1fichier free tier has no captcha support.
-- A Windows service needs a login session readable by LocalSystem for
-  folder-watch imports.

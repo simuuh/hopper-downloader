@@ -346,3 +346,32 @@ func TestScan_ImportsAfterNewLogin(t *testing.T) {
 		t.Errorf("imports after the new login = %d, want 1", imports)
 	}
 }
+
+func TestWaitForSession(t *testing.T) {
+	withIsolatedHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan bool, 1)
+	go func() { done <- waitForSession(ctx, time.Millisecond, discardLogger()) }()
+	select {
+	case <-done:
+		t.Fatal("returned without a login")
+	case <-time.After(50 * time.Millisecond):
+	}
+	saveTestToken(t, "tok")
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Error("reported no session after the login")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not notice the login")
+	}
+
+	withIsolatedHome(t)
+	cancel()
+	if waitForSession(ctx, time.Millisecond, discardLogger()) {
+		t.Error("reported a session although cancelled without one")
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/xml"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -62,6 +64,9 @@ func cmdServiceInstall(args []string) error {
 		return err
 	}
 	fmt.Println(msg)
+	if runtime.GOOS == "windows" {
+		fmt.Println(shareSessionWithService())
+	}
 
 	exe, err := resolvedExecutable()
 	if err != nil {
@@ -107,8 +112,33 @@ func writeServiceConfigs(cfg *Config) (string, error) {
 	return fmt.Sprintf("wrote config: %s (service)\n              %s (CLI)", pdPath, cfg.Path), nil
 }
 
-// removeServiceConfig removes the %ProgramData% config copy
-// writeServiceConfigs wrote for the Windows Service (see
+// shareSessionWithService gives the Windows Service a copy of the
+// installing user's login, which it can't read from their %APPDATA%, and
+// returns the message to print. Without one the service still relays
+// Click'n'Load, so a missing or uncopyable login is not an error. A login the
+// service already has is kept if the user has no valid one.
+func shareSessionWithService() string {
+	const hint = "run `hopperctl login -service` in an administrator terminal"
+	sess, err := loadSession()
+	if err == nil {
+		if _, expires, lifeErr := tokenLifetime(sess.Token); lifeErr == nil && time.Now().After(expires) {
+			err = errors.New("login expired")
+		}
+	}
+	if err != nil {
+		if _, statErr := os.Stat(serviceSessionPath()); statErr == nil {
+			return "login: the service keeps its existing login"
+		}
+		return "login: no valid one yet, needed for the folder watch: " + hint
+	}
+	if err := saveSessionAt(sess, serviceSessionPath()); err != nil {
+		return fmt.Sprintf("warning: could not give the service your login (%v): %s", err, hint)
+	}
+	return "login: copied yours for the service"
+}
+
+// removeServiceConfig removes the service's login and the %ProgramData%
+// config copy writeServiceConfigs wrote for the Windows Service (see
 // uninstallWindows) — the interactive user's own %APPDATA%\hopper\
 // hopperctl.yaml is left alone, same as every other platform's
 // uninstall: the config is kept in case hopperctl is still used
@@ -118,9 +148,10 @@ func writeServiceConfigs(cfg *Config) (string, error) {
 // uninstallWindows so it's directly testable without a real `sc.exe`
 // call.
 func removeServiceConfig() error {
-	pdPath := programDataConfigPath()
-	if err := os.Remove(pdPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove %s: %w", pdPath, err)
+	for _, path := range []string{serviceSessionPath(), programDataConfigPath()} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
 	}
 	return nil
 }

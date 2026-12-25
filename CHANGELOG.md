@@ -42,6 +42,12 @@ listed under **Upgrade notes**.
 - `hopperctl watch` renews its login while it runs, so imports no longer stop
   after 24 hours. A new `hopperctl login` is needed after 30 days, or after a
   longer break than `server.token_ttl`; it takes effect without a restart.
+- The folder watch works in the installed Windows service, which could not
+  read your login before. `service install` now copies it; to log in later,
+  run `hopperctl login -service` in an administrator terminal. An already
+  installed service has to be uninstalled and installed again once.
+- `hopperctl run` and the service start the folder watch after your first
+  login without a restart.
 - Browser extension: the API token is renewed while the browser runs, so
   `.dlc` import no longer stops after 24 hours. The popup says when you need
   to paste a new one. This needs the `alarms` permission.

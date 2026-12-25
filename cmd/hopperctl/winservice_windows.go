@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -24,10 +25,7 @@ import (
 // ever called from newServiceLogger, itself only ever called from
 // hopperServiceHandler.Execute — i.e. only while genuinely running as a
 // service — so there's no separate "interactive CLI" branch needed here
-// the way ctlConfigPath has. The login session file
-// (session.go's sessionPath) is deliberately not part of this: logging
-// in is an interactive-user action, not something a service does on its
-// own, so it stays under the installing user's own %APPDATA% regardless.
+// the way ctlConfigPath has.
 func serviceLogPath() string {
 	return filepath.Join(programDataDir(), "hopperctl.log")
 }
@@ -57,6 +55,37 @@ func newServiceLogger(level slog.Leveler) (*slog.Logger, *os.File, error) {
 func isWindowsService() bool {
 	v, err := svc.IsWindowsService()
 	return err == nil && v
+}
+
+// adminsOnly grants full access to LocalSystem and the Administrators
+// group and nobody else; P blocks what the parent directory would add.
+const adminsOnly = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
+
+func restrictToAdmins(path string) error {
+	return setAccessList(path, adminsOnly)
+}
+
+// setAccessList replaces path's access list with the given one (SDDL).
+func setAccessList(path, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return fmt.Errorf("build access list: %w", err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return fmt.Errorf("build access list: %w", err)
+	}
+	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+	if err != nil {
+		return fmt.Errorf("restrict access to %s: %w", path, err)
+	}
+	return nil
+}
+
+// isElevated reports whether this process has administrator rights.
+func isElevated() bool {
+	return windows.GetCurrentProcessToken().IsElevated()
 }
 
 // runAsWindowsService registers hopperServiceHandler with the SCM and

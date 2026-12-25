@@ -140,7 +140,7 @@ func (k *tokenKeeper) maintain(ctx context.Context, now time.Time) {
 	case ctx.Err() != nil:
 	case isUnauthorized(err):
 		k.refused = sess.Token
-		k.log.Warn("hopperctl: the login can't be renewed, run `hopperctl login` again; new files wait until then", "api_target", k.apiTarget, "login_expires", expires.Format(time.RFC3339))
+		k.log.Warn("hopperctl: the login can't be renewed, log in again; new files wait until then", "run", loginCommand(), "api_target", k.apiTarget, "login_expires", expires.Format(time.RFC3339))
 	case !k.failing:
 		k.failing = true
 		k.log.Warn("hopperctl: renewing the login failed, retrying", "error", err)
