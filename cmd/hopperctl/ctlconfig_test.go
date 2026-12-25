@@ -20,6 +20,7 @@ func withIsolatedHome(t *testing.T) {
 		t.Setenv("APPDATA", dir)
 	} else {
 		t.Setenv("HOME", dir)
+		t.Setenv("XDG_CONFIG_HOME", "") // os.UserConfigDir prefers it over HOME
 	}
 }
 

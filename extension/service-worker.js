@@ -1,6 +1,6 @@
 // Hopper browser extension — MV3 service worker.
 //
-// Three independent jobs:
+// Four independent jobs:
 //  1. Primary CnL path: receive { type: "cnl" } messages relayed by
 //     content-script.js (itself relaying from inject.js's MAIN-world
 //     fetch/XMLHttpRequest override — see those files' header comments)
@@ -31,10 +31,10 @@
 //     REST API instead of saving them to disk. Unlike CnL, every
 //     /api/v1/* route requires a JWT (see docs/ARCHITECTURE.md) — there is no
 //     browser-side login flow here, so this only works once the user
-//     pastes a token obtained elsewhere (see options.html) into an
-//     instance whose hopper.yaml token_ttl is long enough not to expire
-//     on them. Missing/rejected token: log and let the download proceed
-//     untouched, never block it.
+//     pastes a token obtained elsewhere (see options.html). Missing/
+//     rejected token: log and let the download proceed untouched, never
+//     block it.
+//  4. Renew that token while it is still valid (see renewApiToken).
 //
 // This file is loaded two different ways depending on the browser —
 // manifest.json declares both background.service_worker and
@@ -80,6 +80,74 @@ async function getApiToken() {
   const { apiToken } = await chrome.storage.local.get({ apiToken: '' });
   return apiToken;
 }
+
+// tokenLifetime reads issue and expiry time (ms) from a JWT without
+// checking its signature, or returns null. Only hopperd can verify it; the
+// times merely decide when to ask for a new token.
+function tokenLifetime(token) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { iat, exp } = JSON.parse(atob(payload));
+    return exp > iat ? { issued: iat * 1000, expires: exp * 1000 } : null;
+  } catch {
+    return null;
+  }
+}
+
+// renewApiToken replaces the API token once half its lifetime is over:
+// hopperd only extends a token that is still valid. It keeps working until
+// hopperd ends the session (30 days after the login) or the browser stays
+// closed until the token has expired; popup.js then asks for a new one.
+async function renewApiToken() {
+  const apiToken = await getApiToken();
+  const life = tokenLifetime(apiToken);
+  if (!life || Date.now() < (life.issued + life.expires) / 2 || Date.now() >= life.expires) {
+    return;
+  }
+  const { targetUrl } = await getSyncSettings();
+  const apiTarget = deriveTarget(targetUrl, API_PORT);
+  if (!apiTarget) {
+    return;
+  }
+  try {
+    const resp = await fetch(`${apiTarget}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiToken}` },
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const { token } = await resp.json();
+    // Not if the user saved another token in the meantime.
+    if (token && (await getApiToken()) === apiToken) {
+      await chrome.storage.local.set({ apiToken: token });
+    }
+  } catch (err) {
+    console.warn('Hopper: could not renew the API token, trying again later:', err);
+  }
+}
+
+// An alarm, not a timer: the browser stops an idle service worker and its
+// timers with it. Checked on every start because browsers may drop alarms
+// when they are restarted.
+const RENEW_ALARM = 'renew-api-token';
+const RENEW_CHECK_MINUTES = 30;
+
+async function ensureRenewAlarm() {
+  if (!(await chrome.alarms.get(RENEW_ALARM))) {
+    await chrome.alarms.create(RENEW_ALARM, { periodInMinutes: RENEW_CHECK_MINUTES });
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RENEW_ALARM) {
+    renewApiToken();
+  }
+});
+chrome.runtime.onStartup.addListener(() => {
+  renewApiToken();
+});
+ensureRenewAlarm();
 
 // updateRedirectRules rebuilds the CnL declarativeNetRequest rules from
 // the current targetUrl. Called on install and whenever options are

@@ -91,6 +91,10 @@ type keyServiceResponse struct {
 	Value   string   `xml:",chardata"`
 }
 
+// ErrKeyServiceUnavailable means the key service couldn't be reached or is
+// overloaded. The container itself may be fine: trying again later can work.
+var ErrKeyServiceUnavailable = errors.New("dlc: key service unavailable")
+
 // fetchContainerKey exchanges a container's trailing 88-character dlcKey
 // for the raw 16-byte key that decrypts its content, via JDownloader's
 // public key service. This external call is unavoidable: it's how the
@@ -115,16 +119,19 @@ func fetchContainerKey(ctx context.Context, client *http.Client, apiURL, dlcKey 
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("dlc: key service request to %s failed: %w", req.URL.Host, err)
+		return nil, fmt.Errorf("%w: request to %s failed: %w", ErrKeyServiceUnavailable, req.URL.Host, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+		return nil, fmt.Errorf("%w: HTTP %d", ErrKeyServiceUnavailable, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("dlc: key service returned HTTP %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if err != nil {
-		return nil, fmt.Errorf("dlc: read key service response: %w", err)
+		return nil, fmt.Errorf("%w: read response: %w", ErrKeyServiceUnavailable, err)
 	}
 	var env keyServiceResponse
 	if err := xml.Unmarshal(body, &env); err != nil || env.Value == "" {

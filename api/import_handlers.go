@@ -19,6 +19,10 @@ const maxImportBytes = 32 << 20 // 32 MiB
 // maxImportFiles caps how many files one import request may carry.
 const maxImportFiles = 50
 
+// errKeyServiceUnavailable is reported for a .dlc that couldn't be read
+// because of the key service, not because of the file.
+var errKeyServiceUnavailable = errors.New("the DLC key service can't be reached right now, try again later")
+
 type importResponse struct {
 	Packages   []*queue.Package `json:"packages"`
 	Items      []*queue.Item    `json:"items"`
@@ -63,9 +67,11 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	opts := queue.AddOptions{StartPaused: !set.AutoStartImports, Priority: prio}
 	resp := importResponse{Duplicates: []string{}}
 	seenPkg := map[string]bool{}
+	tryLater := false
 	for _, header := range headers {
 		container, err := s.parseImportFile(r, header)
 		if err != nil {
+			tryLater = tryLater || errors.Is(err, errKeyServiceUnavailable)
 			resp.Errors = append(resp.Errors, header.Filename+": "+err.Error())
 			continue
 		}
@@ -96,7 +102,13 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		if len(resp.Errors) > 0 {
 			msg = strings.Join(resp.Errors, "; ")
 		}
-		writeError(w, http.StatusBadRequest, msg)
+		// The status tells clients that import unattended (hopperctl watch)
+		// whether the same upload can work later.
+		status := http.StatusBadRequest
+		if tryLater {
+			status = http.StatusBadGateway
+		}
+		writeError(w, status, msg)
 		return
 	}
 	writeJSON(w, http.StatusCreated, resp)
@@ -125,6 +137,9 @@ func (s *Server) parseImportFile(r *http.Request, header *multipart.FileHeader) 
 		// Details only in the log: the error can carry the key service's
 		// URL with the container's key in it.
 		s.log.Warn("api: dlc parse failed", "filename", header.Filename, "error", err)
+		if errors.Is(err, dlc.ErrKeyServiceUnavailable) {
+			return nil, errKeyServiceUnavailable
+		}
 		return nil, errors.New("failed to parse .dlc file (see hopperd log for details)")
 	}
 	return container, nil

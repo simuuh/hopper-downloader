@@ -59,6 +59,7 @@ extension's default address.
 | Single purpose | Hands download links and link containers from the browser to the user's own Hopper server. |
 | `declarativeNetRequest` | Redirects Click'n'Load requests to `127.0.0.1:9666` to the user's server where the page script could not catch them. |
 | `storage` | Stores the server address, the import switches, the API token and the result of the last import. |
+| `alarms` | Checks every 30 minutes whether the API token needs to be renewed on the user's server. |
 | `downloads` | Detects `.dlc` downloads (and `.txt` downloads if switched on) and cancels them once the server has imported them. |
 | Host permissions | Click'n'Load buttons can appear on any website, and the user's server can have any address. The page script only reacts to requests to `127.0.0.1:9666`. |
 | Remote code | No. |

@@ -117,9 +117,10 @@ listener at all.
 correctly — `hopperctl status` reports both:
 
 - **A logged-in session** (`hopperctl login`) — its token is what
-  authenticates the `POST /api/v1/import` call. No session means watch
-  is disabled with a logged warning, not a hard failure (a CnL-only relay
-  with no folder watch is a valid setup).
+  authenticates the `POST /api/v1/import` call. Without one, `run`
+  and the service only relay Click'n'Load; the folder watch starts once you
+  log in. The Windows service has its own login: run
+  `hopperctl login -service` in an administrator terminal.
 - **`api_target`** (or a `target` it can derive one from) pointing at
   hopperd's *API* port (9667), not its CnL port (9666) — these are
   deliberately separate fields in `hopperctl.yaml` because the CnL relay
@@ -129,6 +130,10 @@ correctly — `hopperctl status` reports both:
   the derived value (`hopperctl status` shows both the resolved
   `api_target` and whether it was derived) is actually the same hopperd
   instance you intend to import into.
+
+If the log says that imports wait for a new login, run `hopperctl login`
+again (for the Windows service with `-service`, as administrator); no
+restart is needed.
 
 `.txt` files are only imported with `import_txt: true` in
 `hopperctl.yaml` (or `-import-txt`); `hopperctl status` shows the setting.

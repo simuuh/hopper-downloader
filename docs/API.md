@@ -64,7 +64,7 @@ alongside it, not a silent change to `/api/v1`.
 | Settings | `GET /settings`, `POST /settings` (partial update; `account_priority` = plugin keys, most preferred first, `[]` = default order; `update_check` = daily release check, off by default) |
 | Config | `GET /config` (read-only, redacted) |
 | Stats | `GET /stats` |
-| Import | `POST /import` (multipart, one or more `.dlc`/`.txt` files; grouped + de-duplicated) |
+| Import | `POST /import` (multipart, one or more `.dlc`/`.txt` files; grouped + de-duplicated); 400 if no file has usable links, 502 if the DLC key service can't be reached (try again later) |
 | Bulk actions | `POST /queue/actions` with `{ids, action}` (`pause`, `resume`, `retry`, `delete`) — resume/retry are atomic, items start top to bottom |
 | Packages | `PATCH /packages/{id}` (name, path), `POST /packages/{id}/links` (add links to it), `POST /packages/{id}/{pause,resume,retry}`, `DELETE /packages/{id}` |
 | Queue item edit | `PATCH /queue/{id}` (`priority`; `url`/`filename` while queued, paused or failed) |

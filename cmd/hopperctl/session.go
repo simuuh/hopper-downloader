@@ -25,12 +25,34 @@ type session struct {
 // forever.
 const apiTimeout = 60 * time.Second
 
+const sessionFileName = "hopperctl.json"
+
+// sessionPath returns the session file of the current process: the user's
+// own, or the service's when running as an installed Windows Service.
 func sessionPath() (string, error) {
+	if isWindowsServiceFn() {
+		return serviceSessionPath(), nil
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "hopper", "hopperctl.json"), nil
+	return filepath.Join(dir, "hopper", sessionFileName), nil
+}
+
+// serviceSessionPath is where the Windows Service keeps its login. It runs
+// as LocalSystem and can't see the session in a user's %APPDATA%.
+func serviceSessionPath() string {
+	return filepath.Join(programDataDir(), sessionFileName)
+}
+
+// loginCommand is what the user has to run to log the current process in
+// (the service's variant needs an administrator terminal).
+func loginCommand() string {
+	if isWindowsServiceFn() {
+		return "hopperctl login -service"
+	}
+	return "hopperctl login"
 }
 
 func loadSession() (*session, error) {
@@ -54,6 +76,22 @@ func saveSession(s *session) error {
 	if err != nil {
 		return err
 	}
+	return saveSessionAt(s, p)
+}
+
+// saveSessionAt writes the session file p. The service's file is limited to
+// administrators, because every local account can read %ProgramData%.
+func saveSessionAt(s *session, p string) error {
+	if p == serviceSessionPath() {
+		return writeSession(s, p, restrictToAdmins)
+	}
+	return writeSession(s, p, nil)
+}
+
+// writeSession replaces the session file p through a rename: a running
+// watcher renews the token while other hopperctl commands read the file.
+// restrict, if set, is applied to the new file while it is still empty.
+func writeSession(s *session, p string, restrict func(path string) error) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
@@ -61,7 +99,27 @@ func saveSession(s *session) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, data, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".hopperctl-*.json") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	if restrict != nil {
+		err = restrict(tmp.Name())
+	}
+	if err == nil {
+		_, err = tmp.Write(data)
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), p)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("write %s: %w", p, err)
+	}
+	return nil
 }
 
 // readStdinTrimmed reads a password piped into stdin. It strips a

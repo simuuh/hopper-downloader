@@ -27,10 +27,11 @@
         redirection works without one. Obtain a token by logging in
         (<code>hopperctl login</code> or the Web UI) and copying it from
         <code>~/.config/hopper/hopperctl.json</code> (Linux/macOS) or
-        <code>%APPDATA%\hopper\hopperctl.json</code> (Windows). Tokens expire
-        after <code>server.token_ttl</code> (24h by default) &mdash; set it
-        longer in <code>hopper.yaml</code> if you rely on this. Stored
-        locally on this device only, never synced.
+        <code>%APPDATA%\hopper\hopperctl.json</code> (Windows). The extension
+        renews the token while the browser runs. You need to paste a new one
+        30 days after that login, or if the browser stays closed for longer than
+        <code>server.token_ttl</code> in <code>hopper.yaml</code> (24h by
+        default). Stored locally on this device only, never synced.
       </p>
 
       <label class="checkbox-row">
