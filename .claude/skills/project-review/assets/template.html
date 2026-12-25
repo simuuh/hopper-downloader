@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hopper Code-Review</title>
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dde1e7;
+  --text: #1c2129; --muted: #5f6b7a; --accent: #2f6fdb; --accent-soft: #e5eefc;
+  --hoch: #c2352b; --hoch-soft: #fbe7e5; --mittel: #b8740a; --mittel-soft: #fdf1dc;
+  --niedrig: #3f7d4f; --niedrig-soft: #e4f2e7; --done: #8a94a3; --code-bg: #f3f4f7;
+  --unverified: #7a5bc4; --unverified-soft: #efe9fb;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151a; --surface: #1a1e25; --surface-2: #222731; --border: #2e3440;
+    --text: #e3e7ee; --muted: #9aa4b2; --accent: #6ea0f5; --accent-soft: #1f2d45;
+    --hoch: #f07167; --hoch-soft: #3a1f1d; --mittel: #f0b04f; --mittel-soft: #3a2d16;
+    --niedrig: #7cc58c; --niedrig-soft: #1d3324; --done: #6b7380; --code-bg: #0f1216;
+    --unverified: #b49cf0; --unverified-soft: #2a2140;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151a; --surface: #1a1e25; --surface-2: #222731; --border: #2e3440;
+  --text: #e3e7ee; --muted: #9aa4b2; --accent: #6ea0f5; --accent-soft: #1f2d45;
+  --hoch: #f07167; --hoch-soft: #3a1f1d; --mittel: #f0b04f; --mittel-soft: #3a2d16;
+  --niedrig: #7cc58c; --niedrig-soft: #1d3324; --done: #6b7380; --code-bg: #0f1216;
+  --unverified: #b49cf0; --unverified-soft: #2a2140;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 20px; margin: 0 0 2px; }
+h2 { font-size: 15px; margin: 28px 0 10px; }
+.sub { color: var(--muted); font-size: 13px; }
+header.top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+button, select, input[type=search] {
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 16px 0 8px; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }
+.bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0;
+  position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; border-bottom: 1px solid var(--border); }
+.filters input[type=search] { flex: 1 1 200px; min-width: 0; }
+.filters label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
+.item { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border);
+  border-radius: 8px; margin: 8px 0; }
+.item.sev-Hoch { border-left-color: var(--hoch); }
+.item.sev-Mittel { border-left-color: var(--mittel); }
+.item.sev-Niedrig { border-left-color: var(--niedrig); }
+.item.st-erledigt, .item.st-verworfen { opacity: .62; }
+.item.st-erledigt .title, .item.st-verworfen .title { text-decoration: line-through; text-decoration-color: var(--done); }
+.head { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 9px 12px; align-items: start; cursor: pointer; }
+.id { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 44px; }
+.title { font-weight: 500; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; align-items: center; }
+.badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.badge.Hoch { background: var(--hoch-soft); color: var(--hoch); font-weight: 600; }
+.badge.Mittel { background: var(--mittel-soft); color: var(--mittel); font-weight: 600; }
+.badge.Niedrig { background: var(--niedrig-soft); color: var(--niedrig); font-weight: 600; }
+.badge.quick { background: var(--accent-soft); color: var(--accent); }
+.badge.unv { background: var(--unverified-soft); color: var(--unverified); }
+.status-sel { font-size: 12px; padding: 3px 6px; }
+.body { display: none; padding: 0 12px 12px 66px; border-top: 1px solid var(--border); }
+.item.open .body { display: block; }
+.body h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.body p { margin: 0 0 6px; }
+.locs { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.locs a { color: var(--accent); text-decoration: none; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.locs a:hover { text-decoration: underline; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+  overflow-x: auto; font: 12.5px/1.4 ui-monospace, Consolas, monospace; margin: 4px 0 8px; }
+textarea { width: 100%; min-height: 56px; font: inherit; color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+.panel ul { margin: 4px 0; padding-left: 20px; }
+.panel table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.panel td, .panel th { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+details.panel summary { cursor: pointer; font-weight: 600; }
+.empty { color: var(--muted); padding: 20px; text-align: center; }
+.check { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); align-items: start; }
+.check:last-child { border-bottom: 0; }
+.check.done span.txt { text-decoration: line-through; color: var(--done); }
+.check .cid { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .head { grid-template-columns: auto 1fr; }
+  .head .status-sel { grid-column: 1 / -1; justify-self: start; }
+  .body { padding-left: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Hopper – Code-Review</h1>
+      <div class="sub">Stand Commit <code>__COMMIT__</code> · __DATE_DE__ · Status und Notizen werden lokal im Browser gespeichert</div>
+    </div>
+    <div class="btns">
+      <button id="expandAll">Alle aufklappen</button>
+      <button id="collapseAll">Alle zuklappen</button>
+      <button id="export">Status exportieren</button>
+      <button id="importBtn">Status importieren</button>
+      <input type="file" id="importFile" accept="application/json" hidden>
+      <button id="theme" title="Hell/Dunkel">◐</button>
+    </div>
+  </header>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="filters">
+    <input type="search" id="q" placeholder="Suchen (ID, Datei, Text) …">
+    <label>Schweregrad
+      <select id="fSev"><option value="">alle</option><option>Hoch</option><option>Mittel</option><option>Niedrig</option></select>
+    </label>
+    <label>Status
+      <select id="fStatus"><option value="">alle</option><option value="offen-ip">offen + in Arbeit</option>
+        <option>offen</option><option>in Arbeit</option><option>erledigt</option><option>verworfen</option></select>
+    </label>
+    <label>Kategorie <select id="fCat"><option value="">alle</option></select></label>
+    <label>Sortierung
+      <select id="sort"><option value="prio">Priorität (Quick Wins zuerst)</option><option value="id">ID</option></select>
+    </label>
+    <label><input type="checkbox" id="fQuick"> nur Quick Wins</label>
+  </div>
+
+  <div id="list"></div>
+
+  <h2>Tests, die die Lücken absichern</h2>
+  <div class="panel" id="tests"></div>
+
+  <h2>Offene Fragen</h2>
+  <div class="panel" id="questions"></div>
+
+  <h2>Kontext</h2>
+  <details class="panel" open><summary>Stand früherer Findings</summary><table>
+<tr><th>Status</th><th>Ergebnis</th></tr>
+</table></details>
+  <details class="panel" style="margin-top:8px"><summary>Tool-Läufe</summary><table>
+<tr><th>Tool</th><th>Ergebnis</th></tr>
+</table></details>
+  <details class="panel" style="margin-top:8px" open><summary>Nicht geprüft</summary><ul></ul></details>
+</div>
+
+<script>
+const REPO = '__REPO__/';
+const STORE_KEY = 'hopper-review-__DATE__';
+const STATUSES = ['offen', 'in Arbeit', 'erledigt', 'verworfen'];
+
+// prio: Bearbeitungsreihenfolge (kleiner = früher); quick: Quick Win; unv: von einem Review-Agenten gemeldet, Zeilen nicht einzeln nachgeprüft
+const FINDINGS = [
+];
+
+const TESTS = [
+];
+
+const QUESTIONS = [
+];
+
+// ---------- Zustand ----------
+function loadState() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
+}
+let state = loadState(); // { items: {id: {status, note}}, checks: {id: true}, open: {id: true} }
+state.items ??= {}; state.checks ??= {}; state.open ??= {};
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* privat/blockiert */ } }
+const statusOf = id => state.items[id]?.status || 'offen';
+
+// Erledigte Findings, die in die Datei eingetragen wurden. Jeder Eintrag wird
+// pro Browser genau einmal angewendet (state.presets): ein später von Hand
+// geänderter Status bleibt so, und «verworfen» wird nie überschrieben.
+const PRESETS = [
+];
+state.presets ??= {};
+for (const p of PRESETS) {
+  if (state.presets[p.key]) continue;
+  for (const id of p.checks || []) state.checks[id] = true;
+  for (const id of p.ids || []) {
+    const it = (state.items[id] ??= {});
+    // reopen: ein früherer Eintrag hat zu viel abgehakt.
+    if (it.status !== 'verworfen' && (p.reopen || it.status !== 'erledigt')) it.status = p.status || 'erledigt';
+    if (!(it.note || '').includes(p.note)) it.note = it.note ? `${it.note}\n${p.note}` : p.note;
+  }
+  state.presets[p.key] = true;
+}
+save();
+
+// ---------- Rendering ----------
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+};
+
+function locLink(loc) {
+  const [path, line] = loc.split(':');
+  return el('a', { href: `vscode://file/${REPO}${path}:${line}`, title: 'In VS Code öffnen' }, loc);
+}
+
+function renderItem(f) {
+  const st = statusOf(f.id);
+  const sel = el('select', { class: 'status-sel', 'aria-label': 'Status ' + f.id });
+  for (const s of STATUSES) { const o = el('option', {}, s); if (s === st) o.selected = true; sel.append(o); }
+  sel.addEventListener('click', e => e.stopPropagation());
+  sel.addEventListener('change', () => {
+    (state.items[f.id] ??= {}).status = sel.value; save(); renderStats(); applyFilters();
+    card.className = cardClass(f);
+  });
+
+  const meta = el('div', { class: 'meta' },
+    el('span', { class: 'badge ' + f.sev }, f.sev),
+    el('span', { class: 'badge' }, f.cat),
+    f.quick ? el('span', { class: 'badge quick' }, 'Quick Win') : null,
+    f.unv ? el('span', { class: 'badge unv', title: 'Nur gelesen, nicht durch einen Test belegt' }, 'ungeprüft') : null,
+    el('span', { class: 'badge' }, 'Prio ' + f.prio));
+
+  const head = el('div', { class: 'head' },
+    el('div', { class: 'id' }, f.id),
+    el('div', {}, el('div', { class: 'title' }, f.title), meta),
+    sel);
+
+  const note = el('textarea', { placeholder: 'Notizen, Branch, PR …' });
+  note.value = state.items[f.id]?.note || '';
+  note.addEventListener('input', () => { (state.items[f.id] ??= {}).note = note.value; save(); });
+
+  const body = el('div', { class: 'body' },
+    el('h4', {}, 'Fundstellen'), el('div', { class: 'locs' }, ...f.locs.map(locLink)),
+    el('h4', {}, 'Problem'), el('p', {}, f.problem),
+    f.scenario ? el('h4', {}, 'Szenario') : null, f.scenario ? el('p', {}, f.scenario) : null,
+    el('h4', {}, 'Empfehlung'), el('p', {}, f.fix),
+    f.before ? el('h4', {}, 'Vorher') : null, f.before ? el('pre', {}, f.before) : null,
+    f.after ? el('h4', {}, 'Nachher') : null, f.after ? el('pre', {}, f.after) : null,
+    el('h4', {}, 'Notizen'), note);
+
+  const card = el('div', { class: cardClass(f), 'data-id': f.id }, head, body);
+  head.addEventListener('click', () => {
+    card.classList.toggle('open');
+    if (card.classList.contains('open')) state.open[f.id] = true; else delete state.open[f.id];
+    save();
+  });
+  return card;
+}
+function cardClass(f) {
+  return `item sev-${f.sev} st-${statusOf(f.id).replace(' ', '-')}${state.open[f.id] ? ' open' : ''}`;
+}
+
+const list = document.getElementById('list');
+function renderList() {
+  const sortBy = document.getElementById('sort').value;
+  const sevRank = { Hoch: 0, Mittel: 1, Niedrig: 2 };
+  const idNum = id => parseInt(id.slice(1), 10) + (id.length > 2 && /[a-z]$/.test(id) ? (id.charCodeAt(id.length - 1) - 96) / 100 : 0);
+  const sorted = [...FINDINGS].sort(sortBy === 'prio'
+    ? (a, b) => a.prio - b.prio
+    : (a, b) => sevRank[a.sev] - sevRank[b.sev] || idNum(a.id) - idNum(b.id));
+  list.replaceChildren(...sorted.map(renderItem), el('div', { class: 'empty', id: 'empty', hidden: '' }, 'Keine Findings für diesen Filter.'));
+  applyFilters();
+}
+
+function applyFilters() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const sev = document.getElementById('fSev').value;
+  const fs = document.getElementById('fStatus').value;
+  const cat = document.getElementById('fCat').value;
+  const quick = document.getElementById('fQuick').checked;
+  let shown = 0;
+  for (const f of FINDINGS) {
+    const node = list.querySelector(`[data-id="${f.id}"]`);
+    const st = statusOf(f.id);
+    const hay = [f.id, f.title, f.cat, f.problem, f.fix, f.scenario || '', ...f.locs].join(' ').toLowerCase();
+    const ok = (!q || hay.includes(q)) && (!sev || f.sev === sev) && (!cat || f.cat === cat) && (!quick || f.quick)
+      && (!fs || (fs === 'offen-ip' ? (st === 'offen' || st === 'in Arbeit') : st === fs));
+    node.hidden = !ok; if (ok) shown++;
+  }
+  document.getElementById('empty').hidden = shown > 0;
+}
+
+function renderStats() {
+  const by = s => FINDINGS.filter(f => statusOf(f.id) === s).length;
+  const done = by('erledigt') + by('verworfen');
+  const openHigh = FINDINGS.filter(f => f.sev === 'Hoch' && !['erledigt', 'verworfen'].includes(statusOf(f.id))).length;
+  const quickOpen = FINDINGS.filter(f => f.quick && !['erledigt', 'verworfen'].includes(statusOf(f.id))).length;
+  const pct = Math.round(100 * done / FINDINGS.length);
+  const stat = (v, l, bar) => el('div', { class: 'stat' }, el('b', {}, String(v)), el('span', {}, l), bar || null);
+  const bar = el('div', { class: 'bar' }, el('i', { style: `width:${pct}%` }));
+  document.getElementById('stats').replaceChildren(
+    stat(`${done}/${FINDINGS.length}`, `abgeschlossen (${pct} %)`, bar),
+    stat(by('offen'), 'offen'), stat(by('in Arbeit'), 'in Arbeit'),
+    stat(openHigh, 'Hoch noch offen'), stat(quickOpen, 'Quick Wins offen'));
+}
+
+function renderChecks(target, rows) {
+  const box = document.getElementById(target);
+  box.replaceChildren(...rows.map(([id, txt]) => {
+    const cb = el('input', { type: 'checkbox', 'aria-label': id });
+    cb.checked = !!state.checks[id];
+    const row = el('label', { class: 'check' + (cb.checked ? ' done' : '') }, cb, el('span', { class: 'cid' }, id), el('span', { class: 'txt' }, txt));
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.checks[id] = true; else delete state.checks[id];
+      row.classList.toggle('done', cb.checked); save();
+    });
+    return row;
+  }));
+}
+
+// ---------- Steuerung ----------
+const catSel = document.getElementById('fCat');
+for (const c of [...new Set(FINDINGS.map(f => f.cat))].sort()) catSel.append(el('option', {}, c));
+for (const id of ['q', 'fSev', 'fStatus', 'fCat', 'fQuick']) document.getElementById(id).addEventListener('input', applyFilters);
+document.getElementById('sort').addEventListener('change', renderList);
+
+document.getElementById('expandAll').addEventListener('click', () => {
+  for (const f of FINDINGS) state.open[f.id] = true; save();
+  list.querySelectorAll('.item').forEach(n => n.classList.add('open'));
+});
+document.getElementById('collapseAll').addEventListener('click', () => {
+  state.open = {}; save(); list.querySelectorAll('.item').forEach(n => n.classList.remove('open'));
+});
+document.getElementById('export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: 'hopper-review-status.json' });
+  document.body.append(a); a.click(); a.remove();
+});
+document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+document.getElementById('importFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    state = { items: data.items || {}, checks: data.checks || {}, open: data.open || {} };
+    save(); renderAll();
+  } catch { alert('Datei konnte nicht gelesen werden.'); }
+  e.target.value = '';
+});
+
+const root = document.documentElement;
+try { const t = localStorage.getItem(STORE_KEY + ':theme'); if (t) root.dataset.theme = t; } catch {}
+document.getElementById('theme').addEventListener('click', () => {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem(STORE_KEY + ':theme', root.dataset.theme); } catch {}
+});
+
+function renderAll() { renderStats(); renderList(); renderChecks('tests', TESTS); renderChecks('questions', QUESTIONS); }
+renderAll();
+</script>
+</body>
+</html>
