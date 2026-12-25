@@ -7,12 +7,17 @@ listed under **Upgrade notes**.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-25
+
 ### Upgrade notes
 
 - `hopperctl watch`, `run` and the installed service no longer import `.txt`
   files unless you set `import_txt: true` in `hopperctl.yaml` or pass
   `-import-txt`. `.dlc` import is unchanged. The installed Windows service
   reads `%ProgramData%\hopper\hopperctl.yaml`.
+- If you use `hopperctl` as a Windows service, run `hopperctl login`,
+  `service uninstall` and `service install` once with the new version, in an
+  administrator terminal. Otherwise the old version keeps running.
 
 ### Added
 
@@ -37,22 +42,6 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
-- `hopperctl watch` retries an import when Hopper can't be reached or is
-  restarting. Until now it tried each file once and then ignored it.
-- `hopperctl watch` renews its login while it runs, so imports no longer stop
-  after 24 hours. A new `hopperctl login` is needed after 30 days, or after a
-  longer break than `server.token_ttl`; it takes effect without a restart.
-- The folder watch works in the installed Windows service, which could not
-  read your login before. `service install` now copies it; to log in later,
-  run `hopperctl login -service` in an administrator terminal. An already
-  installed service has to be uninstalled and installed again once.
-- `hopperctl run` and the service start the folder watch after your first
-  login without a restart.
-- Browser extension: the API token is renewed while the browser runs, so
-  `.dlc` import no longer stops after 24 hours. The popup says when you need
-  to paste a new one. This needs the `alarms` permission.
-- When the service that unlocks `.dlc` files can't be reached, Hopper says so
-  instead of calling the file unreadable.
 - `hopperctl` no longer deletes `.txt` files from the watched folder. Until
   now it imported any new text file containing a link, by default from your
   download folder, and then deleted it.
@@ -60,14 +49,29 @@ listed under **Upgrade notes**.
   which could mix their contents or replace a finished file. A different
   file gets a numbered name (`movie (2).mkv`); a second mirror of the same
   file waits for the first and takes over if that one fails.
+- `hopperctl watch` retries an import when Hopper can't be reached or is
+  restarting. Until now it tried each file once and then ignored it.
+- `hopperctl watch` renews its login while it runs, so imports no longer stop
+  after 24 hours. A new `hopperctl login` is needed after 30 days, or after a
+  longer break than `server.token_ttl`; it takes effect without a restart.
+- The folder watch works in the installed Windows service, which could not
+  read your login before. `service install` now copies it; to log in later,
+  run `hopperctl login -service` in an administrator terminal.
+- `hopperctl run` and the service start the folder watch after your first
+  login without a restart.
+- Browser extension: the API token is renewed while the browser runs, so
+  `.dlc` import no longer stops after 24 hours. The popup says when you need
+  to paste a new one. This needs the `alarms` permission.
+- Browser extension: Click'n'Load works when the Web UI address starts with
+  `https://`.
+- When the service that unlocks `.dlc` files can't be reached, Hopper says so
+  instead of calling the file unreadable.
+- Debrid-Link and Premiumize no longer reuse a direct link fetched with
+  another account after you switch accounts.
 - An internal error while extracting an archive fails that archive instead
   of stopping Hopper.
 - The Docker container no longer shows as unhealthy when Hopper serves HTTPS
   itself (`server.tls_cert_file`).
-- Browser extension: Click'n'Load works when the Web UI address starts with
-  `https://`.
-- Debrid-Link and Premiumize no longer reuse a direct link fetched with
-  another account after you switch accounts.
 
 ## [0.15.0] - 2026-12-21
 
@@ -330,7 +334,8 @@ First public release.
 - Notifications through webhook and ntfy.
 - Web UI with dark and light theme, REST API with OpenAPI spec, Docker image.
 
-[Unreleased]: https://github.com/simuuh/hopper-downloader/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/simuuh/hopper-downloader/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/simuuh/hopper-downloader/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/simuuh/hopper-downloader/compare/v0.14.2...v0.15.0
 [0.14.2]: https://github.com/simuuh/hopper-downloader/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/simuuh/hopper-downloader/compare/v0.14.0...v0.14.1
