@@ -7,6 +7,13 @@ listed under **Upgrade notes**.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `hopperctl watch`, `run` and the installed service no longer import `.txt`
+  files unless you set `import_txt: true` in `hopperctl.yaml` or pass
+  `-import-txt`. `.dlc` import is unchanged. The installed Windows service
+  reads `%ProgramData%\hopper\hopperctl.yaml`.
+
 ### Added
 
 - 7z archives are extracted, including split ones (`.7z.001`), encrypted
@@ -30,6 +37,9 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- `hopperctl` no longer deletes `.txt` files from the watched folder. Until
+  now it imported any new text file containing a link, by default from your
+  download folder, and then deleted it.
 - Two downloads with the same file name no longer write to the same file,
   which could mix their contents or replace a finished file. A different
   file gets a numbered name (`movie (2).mkv`); a second mirror of the same

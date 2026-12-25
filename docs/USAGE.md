@@ -11,7 +11,7 @@
 | Way | How |
 |---|---|
 | Paste | Paste any text containing links into the add field. Parts of a release (`movie.part1.rar` … `partN.rar`) become one package; later parts merge into it; duplicates and mirrors are skipped. |
-| `.dlc` / `.txt` | Drop the files anywhere on the Web UI, or let the browser extension / `hopperctl watch` import them. |
+| `.dlc` / `.txt` | Drop the files anywhere on the Web UI, or let the browser extension / `hopperctl watch` import them (`.txt` only if you enable it there). |
 | Click'n'Load | Directly if hopperd runs on your PC; with hopperd on a NAS via the browser extension or hopperctl — see [REMOTE_CLICKNLOAD.md](REMOTE_CLICKNLOAD.md). |
 | Phone | Share the link to Hopper — see below. |
 | API | `POST /api/v1/links/bulk` — see [API.md](API.md). |

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,16 +11,23 @@ import (
 )
 
 func TestIsImportCandidate(t *testing.T) {
-	cases := map[string]bool{
-		"file.dlc":  true,
-		"FILE.DLC":  true,
-		"links.txt": true,
-		"readme.md": false,
-		"archive":   false,
+	cases := []struct {
+		name             string
+		dlcOnly, withTxt bool
+	}{
+		{"file.dlc", true, true},
+		{"FILE.DLC", true, true},
+		{"links.txt", false, true},
+		{"LINKS.TXT", false, true},
+		{"readme.md", false, false},
+		{"archive", false, false},
 	}
-	for name, want := range cases {
-		if got := isImportCandidate(name); got != want {
-			t.Errorf("isImportCandidate(%q) = %v, want %v", name, got, want)
+	for _, c := range cases {
+		if got := isImportCandidate(c.name, false); got != c.dlcOnly {
+			t.Errorf("isImportCandidate(%q, false) = %v, want %v", c.name, got, c.dlcOnly)
+		}
+		if got := isImportCandidate(c.name, true); got != c.withTxt {
+			t.Errorf("isImportCandidate(%q, true) = %v, want %v", c.name, got, c.withTxt)
 		}
 	}
 }
@@ -32,7 +41,7 @@ func TestSeedSeen_RecordsExistingFilesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	seen := seedSeen(dir)
+	seen := seedSeen(watchOptions{dir: dir})
 	if !seen["old.dlc"] {
 		t.Errorf("expected old.dlc to be seeded as seen")
 	}
@@ -77,7 +86,7 @@ func TestScanOnce_ImportsNewFileAndSkipsSeeded(t *testing.T) {
 	seen := map[string]bool{"already.txt": true}
 	client := target.Client()
 
-	if err := scanOnce(dir, seen, true, target.URL, "tok123", client, discardLogger()); err != nil {
+	if err := scanOnce(watchOptions{dir: dir, deleteAfter: true, importTxt: true}, seen, target.URL, "tok123", client, discardLogger()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,7 +121,7 @@ func TestScanOnce_KeepsFileWhenDeleteAfterFalse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := scanOnce(dir, map[string]bool{}, false, target.URL, "tok", target.Client(), discardLogger()); err != nil {
+	if err := scanOnce(watchOptions{dir: dir}, map[string]bool{}, target.URL, "tok", target.Client(), discardLogger()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,11 +142,77 @@ func TestScanOnce_ImportFailureDoesNotDeleteFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := scanOnce(dir, map[string]bool{}, true, target.URL, "tok", target.Client(), discardLogger()); err != nil {
+	if err := scanOnce(watchOptions{dir: dir, deleteAfter: true}, map[string]bool{}, target.URL, "tok", target.Client(), discardLogger()); err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := os.Stat(f); err != nil {
 		t.Errorf("file should not be deleted on import failure: %v", err)
+	}
+}
+
+// A text file that merely contains a URL must survive the watcher: by
+// default it isn't even sent, and with import_txt it is imported but kept.
+func TestScanOnce_NeverDeletesTxt(t *testing.T) {
+	for _, importTxt := range []bool{false, true} {
+		t.Run(fmt.Sprintf("import_txt=%t", importTxt), func(t *testing.T) {
+			imports := 0
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				imports++
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"items":[{"id":"1"}]}`))
+			}))
+			defer target.Close()
+
+			dir := t.TempDir()
+			f := filepath.Join(dir, "README.txt")
+			const content = "My notes, see https://example.com/manual"
+			if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			opts := watchOptions{dir: dir, deleteAfter: true, importTxt: importTxt}
+			seen := map[string]bool{}
+			for range 2 { // the kept file must not be imported again
+				if err := scanOnce(opts, seen, target.URL, "tok", target.Client(), discardLogger()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			want := 0
+			if importTxt {
+				want = 1
+			}
+			if imports != want {
+				t.Errorf("imports = %d, want %d", imports, want)
+			}
+			if got, err := os.ReadFile(f); err != nil || string(got) != content {
+				t.Errorf("README.txt = %q, %v; want it untouched", got, err)
+			}
+		})
+	}
+}
+
+func TestApplyTxtFlag(t *testing.T) {
+	cases := []struct {
+		args       []string
+		file, want bool
+	}{
+		{nil, false, false},
+		{nil, true, true},
+		{[]string{"-import-txt"}, false, true},
+		{[]string{"-import-txt=false"}, true, false},
+	}
+	for _, c := range cases {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		fs.Bool(txtFlag, false, txtFlagUsage)
+		if err := fs.Parse(c.args); err != nil {
+			t.Fatal(err)
+		}
+		cfg := &Config{ImportTxt: c.file}
+		applyTxtFlag(fs, cfg)
+		if cfg.ImportTxt != c.want {
+			t.Errorf("args %v, file %t: ImportTxt = %t, want %t", c.args, c.file, cfg.ImportTxt, c.want)
+		}
 	}
 }

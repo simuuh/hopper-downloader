@@ -1,7 +1,7 @@
 // Command hopperctl is Hopper's client CLI: a thin wrapper around the
 // hopperd REST API, plus the Phase 2 remote-Click'n'Load tooling for the
-// NAS/server scenario — a local CnL proxy relay (`proxy`), a `.dlc`/
-// `.txt` folder watcher (`watch`), both together (`run`, the default),
+// NAS/server scenario — a local CnL proxy relay (`proxy`), a `.dlc`
+// folder watcher (`watch`), both together (`run`, the default),
 // and OS service registration (`service install`/`uninstall`) so `run`
 // survives a reboot without a login shell open.
 package main
@@ -107,12 +107,14 @@ use — a Windows Service instead reads/writes %ProgramData%\hopper\hopperctl.ya
 since it runs as LocalSystem, not the installing user; see 'service install'):
   proxy [-addr host:port] [-target URL]
                          Local Click'n'Load relay to a remote hopperd
-  watch [-dir PATH]      Watch a directory for new .dlc/.txt files and
-                         import them into api_target's hopperd (NOT the
+  watch [-dir PATH] [-import-txt]
+                         Watch a directory for new .dlc files (and .txt
+                         with -import-txt) and import them into api_target's hopperd (NOT the
                          login session's server — see api_target below)
-  run [-addr ..] [-target ..] [-dir ..]
+  run [-addr ..] [-target ..] [-dir ..] [-import-txt]
                          proxy + watch together (default if no command given)
   service install [-target URL] [-api-target URL] [-watch-dir DIR]
+                  [-import-txt]
                          Write config and register hopperctl as an OS
                          service running 'run' (a real Windows Service on
                          Windows; systemd --user / launchd elsewhere)
@@ -126,6 +128,10 @@ hopperctl.yaml fields:
   api_target:   hopperd's REST API endpoint (e.g. http://NAS-IP:9667),
                 used by 'watch' for /api/v1/import. If empty, derived
                 from target by replacing its port with 9667.
+  watch_dir:    directory 'watch' looks at (default: ~/Downloads)
+  delete_after: delete a .dlc once it is imported (default: true)
+  import_txt:   also import .txt files with links (default: false);
+                they are never deleted
 
   version                Print hopperctl's version
 `)

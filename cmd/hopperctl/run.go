@@ -21,6 +21,7 @@ func cmdRun(args []string) error {
 	addr := fs.String("addr", defaultProxyAddr, "local address for the CnL proxy")
 	target := fs.String("target", "", "hopperd CnL endpoint (overrides hopperctl.yaml)")
 	dir := fs.String("dir", "", "directory to watch (overrides hopperctl.yaml)")
+	fs.Bool(txtFlag, false, txtFlagUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -35,6 +36,7 @@ func cmdRun(args []string) error {
 	if *dir != "" {
 		cfg.WatchDir = *dir
 	}
+	applyTxtFlag(fs, cfg)
 
 	log := newLogger(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -87,7 +89,7 @@ func runProxyAndWatch(ctx context.Context, cfg *Config, addr string, log *slog.L
 			log.Warn("hopperctl: no api_target (or target to derive it from) configured, folder watch disabled")
 			return
 		}
-		errs[1] = runWatch(ctx, cfg.WatchDir, cfg.DeleteAfter, apiTarget, sess.Token, log)
+		errs[1] = runWatch(ctx, cfg.watchOptions(), apiTarget, sess.Token, log)
 	}()
 
 	wg.Wait()
