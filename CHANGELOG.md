@@ -37,6 +37,11 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- `hopperctl watch` retries an import when Hopper can't be reached or is
+  restarting. Until now it tried each file once and then ignored it.
+- `hopperctl watch` renews its login while it runs, so imports no longer stop
+  after 24 hours. A new `hopperctl login` is needed after 30 days, or after a
+  longer break than `server.token_ttl`; it takes effect without a restart.
 - When the service that unlocks `.dlc` files can't be reached, Hopper says so
   instead of calling the file unreadable.
 - `hopperctl` no longer deletes `.txt` files from the watched folder. Until

@@ -130,6 +130,9 @@ correctly — `hopperctl status` reports both:
   `api_target` and whether it was derived) is actually the same hopperd
   instance you intend to import into.
 
+If the log says that imports wait for a new login, run `hopperctl login`
+again; no restart is needed.
+
 `.txt` files are only imported with `import_txt: true` in
 `hopperctl.yaml` (or `-import-txt`); `hopperctl status` shows the setting.
 
