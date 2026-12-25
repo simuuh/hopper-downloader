@@ -53,7 +53,8 @@ What the extension sends and to whom:
 
 Automatic `.dlc` import also needs an API token pasted into the
 options page (there is no login in the extension); see the options page
-for how to get one and why a longer `server.token_ttl` helps. `.txt`
+for how to get one. The extension renews it while the browser runs; the
+popup says when you need to paste a new one. `.txt`
 downloads are only imported when "Also import .txt downloads" is
 switched on: otherwise any text file containing a link — a README, a
 log — would be taken out of your downloads.

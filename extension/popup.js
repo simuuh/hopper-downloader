@@ -49,6 +49,24 @@ async function loadStatus() {
   }
 }
 
+// Without this, .dlc import would just stop working: the only other sign
+// is a line in the service worker's console.
+async function loadTokenNotice() {
+  const { apiToken } = await chrome.storage.local.get({ apiToken: '' });
+  let expires;
+  try {
+    const payload = apiToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    expires = JSON.parse(atob(payload)).exp * 1000;
+  } catch {
+    return; // no token, or not a JWT
+  }
+  if (Date.now() >= expires) {
+    const el = document.getElementById('token-notice');
+    el.textContent = 'API token expired: .dlc downloads are not imported. Paste a new one in the options.';
+    el.hidden = false;
+  }
+}
+
 async function loadLastCnl() {
   const { lastCnl } = await chrome.storage.local.get({ lastCnl: null });
   const el = document.getElementById('last-cnl');
@@ -94,5 +112,6 @@ document.getElementById('open-options').addEventListener('click', () => {
 });
 
 loadStatus();
+loadTokenNotice();
 loadLastCnl();
 loadEmptyNotice();

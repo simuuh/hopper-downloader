@@ -539,7 +539,8 @@ A valid re-check, a credential update or re-enabling ends the cooldown.
   for a new login (401) or is given up (other 4xx). `/api/v1/import`
   therefore answers 502, not 400, when only the DLC key service is down.
 - A running watcher renews its token at half its lifetime and reads the
-  session file before each import, so a new login needs no restart.
+  session file before each import, so a new login needs no restart. The
+  extension renews its token the same way (`chrome.alarms`).
 - `hopperctl.yaml` holds `target` (CnL, port 9666) and `api_target`
   (API, 9667; derived from `target` when empty) — two listeners with
   different auth. The login session (JWT) is stored separately.

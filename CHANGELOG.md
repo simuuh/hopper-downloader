@@ -42,6 +42,9 @@ listed under **Upgrade notes**.
 - `hopperctl watch` renews its login while it runs, so imports no longer stop
   after 24 hours. A new `hopperctl login` is needed after 30 days, or after a
   longer break than `server.token_ttl`; it takes effect without a restart.
+- Browser extension: the API token is renewed while the browser runs, so
+  `.dlc` import no longer stops after 24 hours. The popup says when you need
+  to paste a new one. This needs the `alarms` permission.
 - When the service that unlocks `.dlc` files can't be reached, Hopper says so
   instead of calling the file unreadable.
 - `hopperctl` no longer deletes `.txt` files from the watched folder. Until
