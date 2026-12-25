@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -238,15 +239,17 @@ func TestApplyTxtFlag(t *testing.T) {
 }
 
 // importServer answers imports with the given status and counts them. A
-// status of 0 drops the connection without an answer.
-func importServer(t *testing.T, status *int, imports *int) *httptest.Server {
+// status of 0 drops the connection without an answer; the counters are
+// atomic because nothing else orders the handler and the test then.
+func importServer(t *testing.T, status, imports *atomic.Int32) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		*imports++
-		if *status == 0 {
+		imports.Add(1)
+		code := int(status.Load())
+		if code == 0 {
 			panic(http.ErrAbortHandler)
 		}
-		w.WriteHeader(*status)
+		w.WriteHeader(code)
 		_, _ = w.Write([]byte(`{"items":[{"id":"1"}]}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -256,7 +259,7 @@ func importServer(t *testing.T, status *int, imports *int) *httptest.Server {
 func TestScan_RetriesTemporaryFailuresOnly(t *testing.T) {
 	cases := []struct {
 		name   string
-		status int
+		status int32
 		retry  bool
 	}{
 		{"no answer", 0, true},
@@ -267,7 +270,8 @@ func TestScan_RetriesTemporaryFailuresOnly(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			status, imports := c.status, 0
+			var status, imports atomic.Int32
+			status.Store(c.status)
 			srv := importServer(t, &status, &imports)
 			dir := t.TempDir()
 			f := filepath.Join(dir, "links.dlc")
@@ -279,18 +283,19 @@ func TestScan_RetriesTemporaryFailuresOnly(t *testing.T) {
 			start := time.Now()
 			scanAt(t, w, start)
 			scanAt(t, w, start.Add(retryBase-time.Second))
-			if imports != 1 {
-				t.Fatalf("imports before the retry delay = %d, want 1", imports)
+			if got := imports.Load(); got != 1 {
+				t.Fatalf("imports before the retry delay = %d, want 1", got)
 			}
 
-			status = http.StatusCreated
+			status.Store(http.StatusCreated)
 			scanAt(t, w, start.Add(retryBase))
 			_, err := os.Stat(f)
-			if c.retry && (imports != 2 || !os.IsNotExist(err)) {
-				t.Errorf("imports = %d, stat err = %v; want a successful retry", imports, err)
+			got := imports.Load()
+			if c.retry && (got != 2 || !os.IsNotExist(err)) {
+				t.Errorf("imports = %d, stat err = %v; want a successful retry", got, err)
 			}
-			if !c.retry && (imports != 1 || err != nil) {
-				t.Errorf("imports = %d, stat err = %v; want the file left alone", imports, err)
+			if !c.retry && (got != 1 || err != nil) {
+				t.Errorf("imports = %d, stat err = %v; want the file left alone", got, err)
 			}
 		})
 	}
