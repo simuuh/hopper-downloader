@@ -76,9 +76,25 @@ func cmdStatus(args []string) error {
 		fmt.Printf("watch dir: %s (missing)\n", cfg.WatchDir)
 	}
 
-	fmt.Println("service:", checkService())
+	service := checkService()
+	fmt.Println("service:", service)
+	if runtime.GOOS == "windows" && service != serviceNotRegistered {
+		fmt.Println("  login:", serviceLoginDisplay())
+	}
 	return nil
 }
+
+// serviceLoginDisplay says whether the Windows Service has a login. Only
+// administrators can read the file, so its age is all there is to show.
+func serviceLoginDisplay() string {
+	info, err := os.Stat(serviceSessionPath())
+	if err != nil {
+		return "none (run `hopperctl login -service` in an administrator terminal)"
+	}
+	return "saved or renewed " + info.ModTime().Format(time.RFC3339)
+}
+
+const serviceNotRegistered = "not registered"
 
 // apiTargetDisplay shows the configured api_target, or the value it
 // would resolve to via Config.ResolvedAPITarget when unset — so `status`
@@ -168,13 +184,13 @@ func checkService() string {
 	switch runtime.GOOS {
 	case "windows":
 		if err := exec.Command("sc", "query", windowsServiceName).Run(); err != nil { //nolint:gosec // G204: fixed binary name, constant args
-			return "not registered"
+			return serviceNotRegistered
 		}
 		return "registered (Windows Service: " + windowsServiceName + ")"
 	case "darwin":
 		out, err := exec.Command("launchctl", "list").Output() //nolint:gosec // G204: fixed binary name, constant args
 		if err != nil || !strings.Contains(string(out), darwinLabel) {
-			return "not registered"
+			return serviceNotRegistered
 		}
 		return "registered (launchd: " + darwinLabel + ")"
 	default:
@@ -182,7 +198,7 @@ func checkService() string {
 
 		state := strings.TrimSpace(string(out))
 		if err != nil && state == "" {
-			return "not registered"
+			return serviceNotRegistered
 		}
 		return fmt.Sprintf("registered (systemd --user: %s, %s)", linuxServiceName, state)
 	}

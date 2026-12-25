@@ -89,7 +89,10 @@ Setup:
                          for server.admin_password_hash in hopper.yaml
 
 Session:
-  login -server URL     Read a password from stdin, store a session token
+  login -server URL [-service]
+                         Read a password from stdin, store a session token
+                         (-service: for the installed Windows service, from
+                         an administrator terminal)
                          (default server: http://127.0.0.1:9667 or $HOPPER_SERVER)
 
 Queue:

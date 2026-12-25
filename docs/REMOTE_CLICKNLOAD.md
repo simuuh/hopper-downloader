@@ -127,9 +127,21 @@ They are not kept in sync after install. Logs go to
 `%ProgramData%\hopper\hopperctl.log`. The service has its own
 certificate, so the browser step above applies to it separately.
 
+The folder watcher needs a login of its own, because the service can't
+read yours. If you ran `hopperctl login` before `service install`, that
+login is copied. Otherwise, and whenever the log asks for a new login, run
+this in an administrator terminal; no restart is needed:
+
+```powershell
+"your-password" | hopperctl login -server http://NAS-IP:9667 -service
+```
+
+It is stored in `%ProgramData%\hopper\hopperctl.json`, readable only by
+administrators and the system, and removed by `service uninstall`.
+
 ```sh
 sc query HopperCtl
-hopperctl service uninstall   # removes the service, the installed binary and the ProgramData config
+hopperctl service uninstall   # removes the service, the installed binary, its config and its login
 ```
 
 ## Limitations

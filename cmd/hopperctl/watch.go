@@ -111,6 +111,31 @@ func (w *watcher) seed() {
 	}
 }
 
+// sessionPollInterval is how often waitForSession looks for a login.
+const sessionPollInterval = 5 * time.Second
+
+// waitForSession blocks until a login session exists and reports false if
+// ctx is cancelled first. A service has often been started before the first
+// login, and shouldn't need a restart after it.
+func waitForSession(ctx context.Context, poll time.Duration, log *slog.Logger) bool {
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for logged := false; ; logged = true {
+		_, err := loadSession()
+		if err == nil {
+			return true
+		}
+		if !logged {
+			log.Warn("hopperctl: no login session, the folder watch starts once there is one", "run", loginCommand(), "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
+}
+
 // runWatch polls opts.dir for new .dlc (and, if enabled, .txt) files until
 // ctx is cancelled, importing each one against apiTarget (hopperd's REST
 // API base URL — see Config.ResolvedAPITarget, NOT the CnL proxy target).
@@ -218,7 +243,7 @@ func (w *watcher) importFailed(ctx context.Context, name string, st *fileState, 
 		return // shutting down, not a failure
 	case isUnauthorized(err):
 		st.refusedToken = token
-		w.log.Warn("hopperctl: import waits for a new login, run `hopperctl login`", "file", name, "error", err)
+		w.log.Warn("hopperctl: import waits for a new login", "run", loginCommand(), "file", name, "error", err)
 	case !isTemporary(err):
 		st.done = true
 		w.log.Warn("hopperctl: import failed, giving up on this file", "file", name, "error", err)

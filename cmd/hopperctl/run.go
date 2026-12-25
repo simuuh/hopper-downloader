@@ -79,13 +79,12 @@ func runProxyAndWatch(ctx context.Context, cfg *Config, addr string, log *slog.L
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, err := loadSession(); err != nil {
-			log.Warn("hopperctl: no login session, folder watch disabled (run `hopperctl login` to enable it)", "error", err)
-			return
-		}
 		apiTarget := cfg.ResolvedAPITarget()
 		if apiTarget == "" {
 			log.Warn("hopperctl: no api_target (or target to derive it from) configured, folder watch disabled")
+			return
+		}
+		if !waitForSession(ctx, sessionPollInterval, log) {
 			return
 		}
 		errs[1] = runWatch(ctx, cfg.watchOptions(), apiTarget, log)
