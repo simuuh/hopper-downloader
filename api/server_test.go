@@ -1705,6 +1705,31 @@ func TestImport_DLCDisabled(t *testing.T) {
 	}
 }
 
+// hopperctl watch gives up on a file after a 400 but retries after a 502.
+func TestImport_DLCStatusTellsOutageFromBrokenFile(t *testing.T) {
+	outage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer outage.Close()
+	srv, _ := newTestServer(t, func(c *Config) { c.DLCEnabled = true; c.DLCAPIURL = outage.URL })
+	token := loginAndGetToken(t, srv)
+
+	for content, want := range map[string]int{
+		"too short":                          http.StatusBadRequest,
+		"aGVsbG8=" + strings.Repeat("k", 88): http.StatusBadGateway,
+	} {
+		body, contentType := multipartBody(t, "links.dlc", []byte(content))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/import", body)
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("status for %.10q = %d, want %d (%s)", content, w.Code, want, w.Body)
+		}
+	}
+}
+
 // ---- CORS ----
 
 func TestCORS_DisallowedOriginGetsNoHeaders(t *testing.T) {

@@ -37,6 +37,8 @@ listed under **Upgrade notes**.
 
 ### Fixed
 
+- When the service that unlocks `.dlc` files can't be reached, Hopper says so
+  instead of calling the file unreadable.
 - `hopperctl` no longer deletes `.txt` files from the watched folder. Until
   now it imported any new text file containing a link, by default from your
   download folder, and then deleted it.
