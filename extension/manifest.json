@@ -17,7 +17,7 @@
     "default_title": "Hopper",
     "default_popup": "popup.html"
   },
-  "permissions": ["declarativeNetRequest", "storage", "downloads"],
+  "permissions": ["declarativeNetRequest", "storage", "downloads", "alarms"],
   "host_permissions": [
     "http://127.0.0.1:9666/*",
     "https://127.0.0.1:9666/*",

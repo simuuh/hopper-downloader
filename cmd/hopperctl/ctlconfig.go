@@ -36,7 +36,7 @@ type fileConfig struct {
 //
 // ImportTxt is off by default because WatchDir defaults to the browser's
 // download folder, where most .txt files are not link lists. DeleteAfter
-// only ever applies to .dlc files (see scanOnce).
+// only ever applies to .dlc files (see watcher.importOne).
 type Config struct {
 	Path        string
 	Target      string

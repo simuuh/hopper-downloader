@@ -1,6 +1,6 @@
 # Privacy policy for the Hopper browser extension
 
-*Last updated: 24 December 2026*
+*Last updated: 25 December 2026*
 
 The Hopper extension sends download links from your browser to a Hopper
 server that you run yourself. The developer runs no server for it and
@@ -15,7 +15,7 @@ Data goes only to the address you enter in the extension's options.
 |---|---|
 | The content of a Click'n'Load button: links, package name, passwords and the source the page states | when a page submits it to `127.0.0.1:9666` |
 | The content and name of a downloaded `.dlc` file, and of a `.txt` file if you switch that on | when you start such a download and have entered an API token |
-| Your API token | with file imports, and with the connection check when you open the popup |
+| Your API token | with file imports, with the connection check when you open the popup, and to renew the token before it expires |
 
 To read a `.dlc` or `.txt` download, the extension requests that file once
 more from the site you are downloading it from.

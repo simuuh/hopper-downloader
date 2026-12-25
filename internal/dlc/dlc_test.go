@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -231,6 +232,27 @@ func TestParse_KeyServiceErrorPropagates(t *testing.T) {
 	_, err := Parse(context.Background(), server.Client(), server.URL, fileBytes)
 	if err == nil {
 		t.Fatal("expected error when key service fails, got nil")
+	}
+	if !errors.Is(err, ErrKeyServiceUnavailable) {
+		t.Errorf("err = %v, want ErrKeyServiceUnavailable for HTTP 500", err)
+	}
+	server.Close()
+	if _, err = Parse(context.Background(), http.DefaultClient, server.URL, fileBytes); !errors.Is(err, ErrKeyServiceUnavailable) {
+		t.Errorf("err = %v, want ErrKeyServiceUnavailable without a connection", err)
+	}
+}
+
+// An answer the service did give is about the container, not an outage.
+func TestParse_KeyServiceRefusalIsNotAnOutage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<rc></rc>"))
+	}))
+	t.Cleanup(server.Close)
+
+	fileBytes := []byte("irrelevant" + strings.Repeat("k", dlcKeyLen))
+	_, err := Parse(context.Background(), server.Client(), server.URL, fileBytes)
+	if err == nil || errors.Is(err, ErrKeyServiceUnavailable) {
+		t.Errorf("err = %v, want an error other than ErrKeyServiceUnavailable", err)
 	}
 }
 

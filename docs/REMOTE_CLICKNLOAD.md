@@ -53,7 +53,8 @@ What the extension sends and to whom:
 
 Automatic `.dlc` import also needs an API token pasted into the
 options page (there is no login in the extension); see the options page
-for how to get one and why a longer `server.token_ttl` helps. `.txt`
+for how to get one. The extension renews it while the browser runs; the
+popup says when you need to paste a new one. `.txt`
 downloads are only imported when "Also import .txt downloads" is
 switched on: otherwise any text file containing a link — a README, a
 log — would be taken out of your downloads.
@@ -80,6 +81,15 @@ deletes a `.dlc` once it is imported (`delete_after: false` keeps it).
 `import_txt: true` or pass `-import-txt`; every new `.txt` that contains a
 link is then imported, so a separate `watch_dir` is a good idea. `.txt`
 files are never deleted.
+
+If hopperd can't be reached, the watcher keeps trying (after 5 seconds,
+then less often, at least every 5 minutes). A file hopperd rejects as
+broken is not tried again. The watcher renews the login while it runs.
+You need `hopperctl login` again 30 days after the last one, or if the
+computer was off for longer than `server.token_ttl` (24 hours by default);
+files that arrived meanwhile are imported right after it, without a
+restart. Files already in the folder when the watcher starts are ignored,
+so a restart also drops files still waiting for a retry.
 
 `hopperctl.yaml` has two targets, because Click'n'Load (port 9666, no
 auth beyond `trusted_cidrs`) and the REST API (port 9667, JWT) are

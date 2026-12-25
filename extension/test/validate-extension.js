@@ -221,6 +221,8 @@ function loadExtensionScript(file, { store, respond, sync = {} }) {
   const badge = { text: '' };
   const elements = {};
   const event = () => ({ addListener() {} });
+  const alarms = {};
+  let onAlarm;
   const get = async (defaults) => structuredClone({ ...defaults, ...store });
   let onConnect;
   const chrome = {
@@ -235,10 +237,16 @@ function loadExtensionScript(file, { store, respond, sync = {} }) {
     },
     runtime: {
       onInstalled: event(),
+      onStartup: event(),
       onConnect: { addListener: (l) => (onConnect = l) },
       getManifest: () => ({ version: '0' }),
     },
     downloads: { onCreated: event() },
+    alarms: {
+      get: async (name) => alarms[name],
+      create: async (name, info) => void (alarms[name] = info),
+      onAlarm: { addListener: (l) => (onAlarm = l) },
+    },
     action: {
       setBadgeText: async ({ text }) => void (badge.text = text),
       setBadgeBackgroundColor: async () => {},
@@ -249,7 +257,7 @@ function loadExtensionScript(file, { store, respond, sync = {} }) {
   };
   const quiet = { ...console, warn() {} };
   const context = vm.createContext({
-    chrome, document, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, console: quiet, fetch: respond,
+    chrome, document, URL, URLSearchParams, AbortController, atob, setTimeout, clearTimeout, console: quiet, fetch: respond,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
 
@@ -265,7 +273,13 @@ function loadExtensionScript(file, { store, respond, sync = {} }) {
       });
       onMessage({ type: 'cnl', path: '/flash/add', body });
     });
-  return { badge, elements, send };
+  // fireAlarms triggers every alarm the script has set and lets it finish.
+  const fireAlarms = async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    Object.keys(alarms).forEach((name) => onAlarm({ name }));
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  return { badge, elements, send, fireAlarms };
 }
 
 const results = [];
@@ -487,6 +501,65 @@ async function main() {
     });
     await sw.send('urls=https://example.com/file');
     assert.deepStrictEqual(urls, ['http://nas.example:9666/flash/add']);
+  });
+
+  // ---- API token renewal (service-worker.js + popup.js) ----
+  const HOUR = 3600;
+  const jwt = (issuedAgo, expiresIn) => {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = Buffer.from(JSON.stringify({ iat: now - issuedAgo, exp: now + expiresIn }));
+    return `h.${payload.toString('base64url')}.s`;
+  };
+  // renew runs one alarm and returns the requests made.
+  const renew = async (store, answer = () => new Response('{"token":"renewed"}', { status: 200 })) => {
+    const calls = [];
+    const sw = loadExtensionScript('service-worker.js', {
+      store,
+      sync: { targetUrl: 'https://nas.example' },
+      respond: async (url, init) => {
+        calls.push([init.method, url, init.headers.Authorization]);
+        return answer();
+      },
+    });
+    await sw.fireAlarms();
+    return calls;
+  };
+
+  await check('the API token is renewed once half its lifetime is over', async () => {
+    const old = jwt(13 * HOUR, 11 * HOUR);
+    const store = { apiToken: old };
+    assert.deepStrictEqual(await renew(store), [
+      ['POST', 'https://nas.example:9667/api/v1/auth/refresh', `Bearer ${old}`],
+    ]);
+    assert.strictEqual(store.apiToken, 'renewed');
+  });
+
+  await check('a young, expired, missing or unreadable API token is left alone', async () => {
+    for (const apiToken of [jwt(1 * HOUR, 23 * HOUR), jwt(25 * HOUR, -1 * HOUR), '', 'not-a-jwt']) {
+      const store = { apiToken };
+      assert.deepStrictEqual(await renew(store), []);
+      assert.strictEqual(store.apiToken, apiToken);
+    }
+  });
+
+  await check('a failed renewal keeps the token, and a newly saved token wins', async () => {
+    const old = jwt(13 * HOUR, 11 * HOUR);
+    const store = { apiToken: old };
+    await renew(store, () => new Response('', { status: 503 }));
+    assert.strictEqual(store.apiToken, old);
+    await renew(store, () => {
+      store.apiToken = 'saved-by-user';
+      return new Response('{"token":"renewed"}', { status: 200 });
+    });
+    assert.strictEqual(store.apiToken, 'saved-by-user');
+  });
+
+  await check('the popup says when the API token has expired', async () => {
+    for (const [apiToken, hidden] of [[jwt(25 * HOUR, -1 * HOUR), false], [jwt(1 * HOUR, 23 * HOUR), true], ['', true]]) {
+      const popup = loadExtensionScript('popup.js', { store: { apiToken }, respond: async () => new Response('{}') });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.strictEqual((popup.elements['token-notice'] || { hidden: true }).hidden, hidden);
+    }
   });
 
   const failed = results.filter((r) => !r.ok);
